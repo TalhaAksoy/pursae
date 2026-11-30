@@ -77,6 +77,23 @@ We follow coordinated disclosure:
    report, whichever comes first. If we need longer, we will ask and explain why; if a
    vulnerability is being exploited in the wild, we may publish sooner.
 
+## For maintainers
+
+Members of the Pursae team with the **Maintain** role open issues, branches and pull requests on
+`pursae/pursae` directly, the same as for any other change. Pull requests to `main` need one approving
+review and the `test` and `vulncheck` checks.
+
+A fix for a vulnerability that is not yet released is the exception:
+
+- Prepare it in the advisory's private fork, or ask an administrator to add you to the advisory as a
+  collaborator first. Maintainers do not see advisories unless they are added to them.
+- If the fix goes through a normal pull request instead, keep its title, description, branch name,
+  commits and tests neutral (for example "Escape store price separators"): no advisory id, no
+  "vulnerability" or "exploit", no proof of concept, until the advisory is published.
+- Do not discuss the issue in public issues, discussions or pull request comments before the release.
+- After the fixed release ships, an administrator publishes the advisory (see
+  [Disclosure](#disclosure)).
+
 ## Scope
 
 In scope:
