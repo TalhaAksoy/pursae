@@ -179,7 +179,9 @@ type acfgoAddTermsKey struct{}
 // acfgoWithEditor marks a save as made by u: a taxonomy field's "new:<name>" input creates the term
 // only for users who may manage terms (ACF's add_term ajax checks the taxonomy's manage_terms).
 func acfgoWithEditor(ctx context.Context, u *store.User) context.Context {
-	return context.WithValue(ctx, acfgoAddTermsKey{}, u != nil && u.Can("manage_categories", nil))
+	// The saving user also travels with the context, so the post-save hooks (Multi Language
+	// synchronization) apply that user's rights instead of treating the save as background work.
+	return withSaveActor(context.WithValue(ctx, acfgoAddTermsKey{}, u != nil && u.Can("manage_categories", nil)), u)
 }
 
 func acfgoCanAddTerms(ctx context.Context) bool {

@@ -111,6 +111,15 @@ func wp2pAdmin(c *gin.Context) *store.User {
 	return nil
 }
 
+// wp2pIssuerCanImport reports whether the user who opened an import may still run one.
+func (s *Server) wp2pIssuerCanImport(ctx context.Context, id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	u, err := s.store.UserByID(ctx, id)
+	return err == nil && u != nil && u.Can("manage_options", nil) && u.Can("import", nil)
+}
+
 // wp2pAuthorize checks the request against an import: its own token, or an administrator. It
 // answers the error itself and returns nil when the request is not allowed.
 func (s *Server) wp2pAuthorize(c *gin.Context, row *wp2pRow, writing bool) bool {
@@ -121,6 +130,12 @@ func (s *Server) wp2pAuthorize(c *gin.Context, row *wp2pRow, writing bool) bool 
 		}
 		if writing && row.Expires != nil && time.Now().After(*row.Expires) {
 			restErr(c, http.StatusUnauthorized, "pursae_migration_token_expired", "The migration token has expired. Generate a new one in Pursae (Tools › Import › From WordPress).")
+			return false
+		}
+		// The token carries its issuer's authority, never more: an administrator who was demoted or
+		// deleted since generating it can no longer import with it.
+		if !s.wp2pIssuerCanImport(c.Request.Context(), row.CreatedBy) {
+			restErr(c, http.StatusForbidden, "pursae_migration_token_revoked", "The administrator who generated this migration token can no longer import into this site.")
 			return false
 		}
 		return true

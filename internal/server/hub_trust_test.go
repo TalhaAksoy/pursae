@@ -289,3 +289,34 @@ func TestComposeDevHubURLAllowed(t *testing.T) {
 		t.Error("http on host.docker.internal is allowed")
 	}
 }
+
+// A Manager key on the build's revocation list is never trusted again, even when an index lists it
+// with a valid root endorsement.
+func TestHubKeyRevokedNotTrusted(t *testing.T) {
+	rootPub, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
+	oldPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	newPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	withRootKeys(t, rootPub)
+	withTrustHubKeys(t, false)
+	saved := hubKeysRevoked
+	hubKeysRevoked = []string{base64.StdEncoding.EncodeToString(oldPub)}
+	t.Cleanup(func() { hubKeysRevoked = saved })
+
+	listed := []hubKey{endorse(rootPriv, "hub-2025", oldPub), endorse(rootPriv, "hub-2026", newPub)}
+	got, err := coreReleaseKeys(listed)
+	if err != nil || len(got) != 1 || got[0].ID != "hub-2026" {
+		t.Fatalf("core release keys: %+v %v", got, err)
+	}
+	if _, err := coreReleaseKeys(listed[:1]); err == nil {
+		t.Fatal("a revoked key verified a core release")
+	}
+	for _, k := range pluginHubKeys(listed) {
+		if k.Equal(oldPub) {
+			t.Fatal("a revoked key was added to the plugin keys")
+		}
+	}
+	withTrustHubKeys(t, true)
+	if got, _ := coreReleaseKeys(listed); len(got) != 1 {
+		t.Fatalf("revoked key trusted under the devhub opt-in: %+v", got)
+	}
+}

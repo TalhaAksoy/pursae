@@ -159,27 +159,40 @@ func (s *Server) flipbookPublish(ctx context.Context, id int) {
 }
 
 // flipbookInPublishedPost reports whether a published post without a password holds the book's
-// shortcode.
-func (s *Server) flipbookInPublishedPost(ctx context.Context, id int) bool {
+// shortcode and was written by someone who may edit the book: the render path's rule, so an author
+// cannot publish another user's draft book by embedding its id.
+func (s *Server) flipbookInPublishedPost(ctx context.Context, b flipbook) bool {
+	id := b.ID
 	if t, ok := flipbookMisses.Load(id); ok && time.Since(t.(time.Time)) < flipbookMissTTL {
 		return false
 	}
-	rows, err := s.store.Pool.Query(ctx, `SELECT content FROM posts WHERE status = 'publish' AND coalesce(password, '') = ''
+	rows, err := s.store.Pool.Query(ctx, `SELECT content, coalesce(author_id, 0) FROM posts WHERE status = 'publish' AND coalesce(password, '') = ''
 		AND content LIKE '%[`+flipbookTag+`%' LIMIT 500`)
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
 	want := strconv.Itoa(id)
+	var authors []int64
 	for rows.Next() {
 		var content string
-		if rows.Scan(&content) != nil {
+		var author int64
+		if rows.Scan(&content, &author) != nil {
 			continue
 		}
 		for _, m := range flipbookShortcodeIDRe.FindAllStringSubmatch(content, -1) {
 			if strings.TrimLeft(m[1], "0") == want {
-				return true
+				authors = append(authors, author)
+				break
 			}
+		}
+	}
+	rows.Close()
+	for _, a := range authors {
+		if a <= 0 {
+			continue
+		}
+		if u, err := s.store.UserByID(ctx, a); err == nil && flipbookCan(u, b, "edit_others_posts") {
+			return true
 		}
 	}
 	flipbookMisses.Store(id, time.Now())
@@ -192,7 +205,7 @@ func (s *Server) flipbookVisible(c *gin.Context, b *flipbook) bool {
 	if b.Published {
 		return true
 	}
-	if s.flipbookInPublishedPost(c, b.ID) {
+	if s.flipbookInPublishedPost(c, *b) {
 		s.flipbookPublish(c, b.ID)
 		b.Published = true
 		return true

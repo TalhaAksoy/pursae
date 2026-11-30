@@ -352,7 +352,15 @@ func bmgrRestoreDB(ctx context.Context, tx pgx.Tx, sc *bmgrSchema, o bmgrRestore
 			list[j] = pgx.Identifier{c}.Sanitize()
 		}
 		stmt := `INSERT INTO ` + bmgrQ(t) + ` (` + strings.Join(list, ",") + `) SELECT ` + strings.Join(list, ",") +
-			` FROM jsonb_populate_recordset(NULL::` + bmgrQ(t) + `, $1::jsonb)`
+			` FROM jsonb_populate_recordset(NULL::` + bmgrQ(t) + `, $1::jsonb) r`
+		args := []any{nil}
+		if t == "settings" {
+			// The keep-list is applied by the same parser that inserts, so a line that Go reads
+			// differently from PostgreSQL (two objects, duplicate or differently cased keys) cannot
+			// write one of this site's own options.
+			stmt += ` WHERE r.key <> ALL($2::text[])`
+			args = append(args, bmgrKeepSettings)
+		}
 		sc2 := bufio.NewReaderSize(r, 1<<20)
 		batch := make([]string, 0, 500)
 		size := 0
@@ -360,7 +368,8 @@ func bmgrRestoreDB(ctx context.Context, tx pgx.Tx, sc *bmgrSchema, o bmgrRestore
 			if len(batch) == 0 {
 				return nil
 			}
-			_, err := tx.Exec(ctx, stmt, "["+strings.Join(batch, ",")+"]")
+			args[0] = "[" + strings.Join(batch, ",") + "]"
+			_, err := tx.Exec(ctx, stmt, args...)
 			batch, size = batch[:0], 0
 			if err != nil {
 				return fmt.Errorf("restoring %s: %w", t, err)

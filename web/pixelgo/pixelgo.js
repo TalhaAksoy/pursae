@@ -14,7 +14,9 @@
 (function () {
 	'use strict';
 	var doc = document, win = window;
-	var el = doc.getElementById('pixelgo-config');
+	// The last JSON island wins: the server prints it in the footer, after any post content.
+	var els = doc.querySelectorAll('script#pixelgo-config[type="application/json"]');
+	var el = els.length ? els[els.length - 1] : null;
 	if (!el) { return; }
 	var C;
 	try { C = JSON.parse(el.textContent); } catch (e) { return; }

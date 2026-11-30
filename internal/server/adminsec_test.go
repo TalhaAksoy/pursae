@@ -193,7 +193,8 @@ func asToken(t *testing.T, body string) string {
 // asEnableMFA sets up e-mailed codes for the user logged in on c; it returns the backup codes.
 func asEnableMFA(t *testing.T, c *http.Client, base, email string) []string {
 	t.Helper()
-	code, body, _ := asAccount(t, c, base, url.Values{"adminsec_do": {"mfa_send"}, "email": {email}})
+	// The password is needed only when the account already has a factor (a passkey): the admin's.
+	code, body, _ := asAccount(t, c, base, url.Values{"adminsec_do": {"mfa_send"}, "email": {email}, "adminsec_password": {"correct horse"}})
 	if code != http.StatusOK || !strings.Contains(body, "Confirm your e-mail address") {
 		t.Fatalf("mfa_send: %d %.300s", code, body)
 	}
@@ -211,10 +212,10 @@ func asEnableMFA(t *testing.T, c *http.Client, base, email string) []string {
 
 var asKeyRe = regexp.MustCompile(`id="adminsec-totp-key">([A-Z2-7 ]+)</code>`)
 
-// asEnableTOTP sets up the authenticator app and returns its key.
+// asEnableTOTP sets up the authenticator app for the admin logged in on c and returns its key.
 func asEnableTOTP(t *testing.T, c *http.Client, base string) string {
 	t.Helper()
-	_, body, _ := asAccount(t, c, base, url.Values{"adminsec_do": {"totp_start"}})
+	_, body, _ := asAccount(t, c, base, url.Values{"adminsec_do": {"totp_start"}, "adminsec_password": {"correct horse"}})
 	m := asKeyRe.FindStringSubmatch(body)
 	if m == nil || !strings.Contains(body, `<svg xmlns="http://www.w3.org/2000/svg"`) {
 		t.Fatalf("no QR code or key: %.500s", body)

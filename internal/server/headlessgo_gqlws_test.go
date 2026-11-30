@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -397,5 +398,62 @@ func TestHeadlessGoGraphQLWebSocketCloseCodes(t *testing.T) {
 	defer func() { hgWSInitTimeout = old }()
 	if got := hgWSCloseCode(t, base); got != 4408 {
 		t.Errorf("no connection_init: close code %d, want 4408", got)
+	}
+}
+
+// Validation work is bounded: a variable referenced many times is charged at every reference.
+func TestHeadlessGoGraphQLValidationValueBudget(t *testing.T) {
+	base, _, srv := hgSite(t)
+	hgLibrary(t, srv)
+	refs := make([]string, 2000)
+	for i := range refs {
+		refs[i] = "$f"
+	}
+	or := make([]any, 200)
+	for i := range or {
+		or[i] = map[string]any{"title": map[string]any{"eq": "x"}}
+	}
+	q := `query Q($f: BookFiltersInput) { books(filters: {and: [` + strings.Join(refs, ",") + `]}) { title } }`
+	r := hgCall(t, base, "POST", "/graphql", "", map[string]any{"query": q, "variables": map[string]any{"f": map[string]any{"or": or}}})
+	if !strings.Contains(r.Raw, hgGQLTooComplex) {
+		t.Fatalf("unbounded value validation: %d %.300s", r.Code, r.Raw)
+	}
+	if hgGQLSuggest(strings.Repeat("a", 5000), []string{"title"}) != "" || hgGQLSuggest("titel", []string{"title"}) != "title" {
+		t.Fatal("suggest")
+	}
+}
+
+// A deleted API token stops working on an open socket too.
+func TestHeadlessGoGraphQLWebSocketRevokedToken(t *testing.T) {
+	base, _, srv := hgSite(t)
+	hgMemo(t, srv, false)
+	tok := &hgToken{Name: "Full", Kind: "full-access"}
+	full := hgNewToken(t, srv, tok)
+	c, err := hgDialWS(t, base, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.ws.Close()
+	c.send(map[string]any{"type": "connection_init", "payload": map[string]any{"Authorization": "Bearer " + full}})
+	if m := c.recv(); m["type"] != "connection_ack" {
+		t.Fatalf("ack: %v", m)
+	}
+	mutation := map[string]any{"query": `mutation { createMemo(data: {title: "after"}) { documentId } }`}
+	c.send(map[string]any{"id": "m0", "type": "subscribe", "payload": mutation})
+	if m := c.recv(); m["type"] != "next" || !strings.Contains(hgJSON(m["payload"]), "documentId") {
+		t.Fatalf("control mutation: %v", m)
+	}
+	c.recv() // complete
+	if err := srv.hgDeleteToken(context.Background(), tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.send(map[string]any{"id": "m1", "type": "subscribe", "payload": mutation})
+	if m := c.recv(); m != nil && m["type"] == "next" {
+		t.Fatalf("a deleted token ran a mutation: %v", m)
+	}
+	var n int
+	_ = srv.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM hg_entries`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("entries: %d", n)
 	}
 }

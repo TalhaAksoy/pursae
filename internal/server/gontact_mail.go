@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"html"
 	"log/slog"
 	"mime"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	wpmail "wpgo/internal/mail"
+	"wpgo/internal/store"
 	"wpgo/internal/wp"
 )
 
@@ -278,7 +281,7 @@ func (sub *gfSubmission) attachments(field string) []wpmail.Attachment {
 			}
 		}
 		rest := strings.TrimSpace(gfMailTagRe.ReplaceAllString(line, ""))
-		if rel, ok := strings.CutPrefix(strings.TrimPrefix(rest, "/"), "uploads/"); ok && rest != "" {
+		if rel, ok := gfAttachmentRel(rest); ok {
 			base := filepath.Clean(sub.s.cfg.UploadsDir)
 			p := filepath.Join(base, filepath.Clean("/"+rel))
 			if st, err := os.Stat(sub.s.gocdnFetchBack(sub.ctx, p)); err == nil && !st.IsDir() && st.Size() < 20<<20 && strings.HasPrefix(p, base+string(filepath.Separator)) {
@@ -331,4 +334,36 @@ func (sub *gfSubmission) mail() bool {
 		}
 	}
 	return true
+}
+
+// gfAttachmentRel is the uploads-relative path of a File attachments line ("uploads/<rel>").
+func gfAttachmentRel(line string) (string, bool) {
+	rel, ok := strings.CutPrefix(strings.TrimPrefix(line, "/"), "uploads/")
+	return rel, ok && line != ""
+}
+
+// gontactCheckAttachments refuses File attachments lines naming a private uploads file
+// (uploads/private/...: Commerce downloads, private media) that the saving user may not read
+// through the media layer: the mail would hand it to anyone who submits the form.
+func (s *Server) gontactCheckAttachments(ctx context.Context, f *gfForm, editorID int64) error {
+	var u *store.User
+	for _, m := range []gfMail{f.Mail, f.Mail2} {
+		for _, line := range strings.Split(m.Attachments, "\n") {
+			rel, ok := gfAttachmentRel(strings.TrimSpace(gfMailTagRe.ReplaceAllString(strings.TrimSpace(line), "")))
+			if !ok {
+				continue
+			}
+			rel = strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+rel)), "/")
+			if !mediaIsPrivateRel(rel) {
+				continue
+			}
+			if u == nil && editorID > 0 {
+				u, _ = s.store.UserByID(ctx, editorID)
+			}
+			if !s.mediaPrivateAllowed(ctx, u, s.mediaPrivateOwner(ctx, rel)) {
+				return fmt.Errorf("File attachments: you are not allowed to attach %s.", "uploads/"+rel)
+			}
+		}
+	}
+	return nil
 }

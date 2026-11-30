@@ -735,6 +735,11 @@ func (ex *hgGQLExec) mutation(f *hgGQLField) (any, error) {
 		if st, _ := args["status"].(string); strings.EqualFold(st, "published") || !sc.DraftAndPublish {
 			status = "published"
 		}
+		// The REST rule (hgWrite): create alone may only store a draft of a draft & publish type;
+		// publishing needs update.
+		if status == "published" && sc.DraftAndPublish && op == "create" && !ex.a.can(sc.UID, "update") {
+			return nil, fmt.Errorf("Forbidden access")
+		}
 		var e *hgEntry
 		switch op {
 		case "create", "update":

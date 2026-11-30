@@ -241,3 +241,84 @@ func TestPageCacheTrashRaceRepurged(t *testing.T) {
 		t.Fatalf("the trashed post is still served from the cache (X-WPGo-Cache %q)", st)
 	}
 }
+
+// A post moved back to draft leaves the cached pages that listed it (a Latest Posts block on a
+// page carries only the "widgets" tag of the posts it lists).
+func TestPageCacheUnpublishPurgesListings(t *testing.T) {
+	ts, c0, srv := newTestServer(t, false)
+	ctx := context.Background()
+	installClassic(t, c0, ts.URL)
+	if err := srv.settings.Set(ctx, map[string]any{"wpgo_cache_enabled": true}); err != nil {
+		t.Fatal(err)
+	}
+	srv.configureCache()
+	// Another author than the listing page's: the page carries no tag of the listed post or its author.
+	writer := asCreateUser(t, srv, "writer", "author", asStrongPass)
+	now := time.Now()
+	p := &store.Post{Type: "post", Status: "publish", Title: "Retracted Headline Zq", Content: "<p>Body</p>", AuthorID: writer, PublishedAt: &now}
+	if err := srv.store.InsertPost(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	lister := &store.Post{Type: "page", Status: "publish", Title: "Lister", Slug: "lister", Content: "<!-- wp:latest-posts /-->", AuthorID: 1, PublishedAt: &now}
+	if err := srv.store.InsertPost(ctx, lister); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(srv.links(ctx).Permalink(lister))
+	listURL := ts.URL + u.RequestURI()
+	if _, body := pageCacheGet(t, listURL); !strings.Contains(body, "Retracted Headline Zq") {
+		t.Fatal("control: the listing page does not list the post")
+	}
+	pageCacheWarm(t, listURL)
+	p.Status = "draft"
+	if err := srv.store.UpdatePost(ctx, p, 1); err != nil {
+		t.Fatal(err)
+	}
+	srv.afterPostSave(ctx, p)
+	if st, body := pageCacheGet(t, listURL); st == "hit" || strings.Contains(body, "Retracted Headline Zq") {
+		t.Fatalf("unpublished post still listed from the cache (status %q)", st)
+	}
+}
+
+// Sitemaps (core and Pursae SEO) and a post's /embed/ page are cached with tags a post change
+// purges: a post made private leaves them at once, not after the public TTL.
+func TestPageCacheSitemapsAndEmbedPurged(t *testing.T) {
+	ts, c0, srv := newTestServer(t, false)
+	ctx := context.Background()
+	installClassic(t, c0, ts.URL)
+	if err := srv.settings.Set(ctx, map[string]any{"wpgo_cache_enabled": true}); err != nil {
+		t.Fatal(err)
+	}
+	srv.configureCache()
+	now := time.Now()
+	p := &store.Post{Type: "post", Status: "publish", Title: "Soon Private Zx", Slug: "soon-private-zx", Content: "<p>Body</p>", AuthorID: 1, PublishedAt: &now}
+	if err := srv.store.InsertPost(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(srv.links(ctx).Permalink(p))
+	embedURL := ts.URL + strings.TrimSuffix(u.Path, "/") + "/embed/"
+	urls := map[string]string{"core sitemap": ts.URL + "/wp-sitemap-posts-post-1.xml", "embed": embedURL}
+	check := func(stage string) {
+		for name, u := range urls {
+			if _, body := pageCacheGet(t, u); !strings.Contains(body, "soon-private-zx") && !strings.Contains(body, "Soon Private Zx") {
+				t.Fatalf("control (%s): %s does not show the post", stage, name)
+			}
+			pageCacheWarm(t, u)
+		}
+	}
+	check("core")
+	if err := srv.settings.Set(ctx, map[string]any{"native_seogo": true}); err != nil {
+		t.Fatal(err)
+	}
+	urls["seo sitemap"] = ts.URL + "/post-sitemap.xml"
+	check("seo")
+	p.Status = "private"
+	if err := srv.store.UpdatePost(ctx, p, 1); err != nil {
+		t.Fatal(err)
+	}
+	srv.afterPostSave(ctx, p)
+	for name, u := range urls {
+		if st, body := pageCacheGet(t, u); st == "hit" || strings.Contains(body, "soon-private-zx") || strings.Contains(body, "Soon Private Zx") {
+			t.Errorf("%s still serves the private post from the cache (status %q)", name, st)
+		}
+	}
+}

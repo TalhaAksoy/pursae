@@ -492,6 +492,11 @@ func gooTaxLabels(tax string) (taxLabels, bool) {
 			NotFound: "No shipping classes found.", Screen: "edit-tags?taxonomy=product_shipping_class&post_type=product"}, true
 	case strings.HasPrefix(tax, "pa_"):
 		name := strings.TrimPrefix(tax, "pa_")
+		// An attribute taxonomy is pa_ + a sanitized slug (gooSaveAttribute); anything else is not one,
+		// and the labels below are built from the name, so a request's string never becomes them.
+		if name == "" || gooSanitizeKey(name) != name {
+			return taxLabels{}, false
+		}
 		return taxLabels{Tax: tax, Name: name, Singular: name, AddNew: "Add new " + name, Search: "Search " + name, NotFound: "No terms found",
 			Screen: "edit-tags?taxonomy=" + tax + "&post_type=product", FilterParam: tax}, true
 	}

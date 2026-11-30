@@ -37,7 +37,7 @@ func (s *Server) forumPostEngageAction(c *gin.Context, rt forumRoute, u *store.U
 		s.forumNotFound(c)
 		return
 	}
-	if _, ferr := s.forumByID(ctx, t.ForumID); !forumTopicVisible(u, t, ferr == nil) {
+	if _, ferr := s.forumByID(ctx, t.ForumID); !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		s.forumNotFound(c)
 		return
 	}

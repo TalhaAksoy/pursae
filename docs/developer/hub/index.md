@@ -101,7 +101,9 @@ updates never install under that trust; update by hand.
 
 A compromised Manager key is rotated without touching the root: generate a new key in the
 Manager, have the root endorse it, and stop listing the old one (sites drop a key the Manager
-no longer lists).
+no longer lists). An endorsement has no expiry, so also add the old key's public half to
+`hubKeysRevoked` in `internal/server/hub_trust.go` in the next release: builds that carry it never
+trust that key again for core releases or plugin packages, even if an index lists it again.
 
 ## Licenses
 

@@ -53,3 +53,83 @@ func TestGooSettingsTextareaKses(t *testing.T) {
 		t.Fatalf("stored: %q", v)
 	}
 }
+
+// secBasic sends a JSON request with HTTP Basic credentials (an application password).
+func secBasic(t *testing.T, method, u, login, pass, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, u, strings.NewReader(body))
+	req.SetBasicAuth(login, pass)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, bodyOf(resp)
+}
+
+// A commerce-scoped token holds manage_woocommerce but not unfiltered_html: a text setting it saves
+// (the price separators) cannot carry markup, and a stored separator is escaped inside wc_price().
+// Ordinary separators, entities included, keep working.
+func TestGooTextSettingNoMarkupFromScopedToken(t *testing.T) {
+	base, _, srv := gooSite(t)
+	ctx := context.Background()
+	pass, _, err := srv.createAppPassword(ctx, 1, "Shop agent", "", "commerce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `<img src=x onerror=alert(1)>`
+	code, body := secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/settings/general/woocommerce_price_decimal_sep", "admin", pass, `{"value":"`+payload+`"}`)
+	if code != http.StatusOK {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	if v := srv.gooOptString("price_decimal_sep"); strings.ContainsAny(v, "<>") {
+		t.Fatalf("stored markup: %q", v)
+	}
+	// The sink escapes a value stored by any other path.
+	if err := srv.gooSetOpts(ctx, map[string]any{"price_decimal_sep": payload}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(srv.gooPrice(12.5)); strings.Contains(got, "<img") {
+		t.Fatalf("price markup: %s", got)
+	}
+	if err := srv.gooSetOpts(ctx, map[string]any{"price_decimal_sep": ",", "price_thousand_sep": "&nbsp;"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(srv.gooPrice(1234.5)); !strings.Contains(got, "1&nbsp;234,50") {
+		t.Fatalf("legitimate separators: %s", got)
+	}
+}
+
+// The stock status is an enum: an unknown value is refused over REST, never stored by any write
+// path, and never printed as markup in the products list.
+func TestGooStockStatusAllowlist(t *testing.T) {
+	base, c, srv := gooSite(t)
+	ctx := context.Background()
+	p := gooMakeSimple(t, srv, "Stock XSS", 5, nil)
+	pass, _, err := srv.createAppPassword(ctx, 1, "Shop agent", "", "commerce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `<img src=x onerror=alert(1)>`
+	code, body := secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/products/"+itoa64(p.ID), "admin", pass, `{"stock_status":"`+payload+`"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	if code, body = secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/products/"+itoa64(p.ID), "admin", pass, `{"stock_status":"outofstock"}`); code != http.StatusOK {
+		t.Fatalf("valid put: %d %s", code, body)
+	}
+	p.StockStatus = payload // e.g. the product editor or bulk edit
+	if err := srv.gooSaveProduct(ctx, p, 1); err != nil {
+		t.Fatal(err)
+	}
+	if p.StockStatus != "instock" {
+		t.Fatalf("stored: %q", p.StockStatus)
+	}
+	if got := string(srv.gooStockHTML(ctx, &gooProduct{StockStatus: payload})); strings.Contains(got, "<img") {
+		t.Fatalf("rendered: %s", got)
+	}
+	if _, list, _ := get(t, c, base+"/wp-admin/edit?post_type=product"); strings.Contains(list, payload) {
+		t.Fatal("payload in the products list")
+	}
+}

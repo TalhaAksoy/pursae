@@ -358,6 +358,12 @@ func renderPostTemplateBlock(ctx context.Context, b *blocks.Block, _ string) str
 		if pt == "" {
 			pt = "post"
 		}
+		if !siteViewableType(pt) && !(pt == "product" && rc.s.gooOn()) {
+			// Not viewable on the front (a public=false Custom Fields type, a template, ...):
+			// list nothing, and count the query as run so no "no results" fallback shows.
+			st.ran = true
+			return ""
+		}
 		per := 10
 		if n, ok := a["perPage"].(float64); ok && n > 0 {
 			per = int(n)

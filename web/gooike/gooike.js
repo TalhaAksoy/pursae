@@ -14,7 +14,10 @@
 	// This script's own CSP nonce: under an enforced policy (C.strict) only blocked scripts that
 	// carry it are started, an injected inert script stays inert.
 	var myNonce = (doc.currentScript && doc.currentScript.nonce) || '';
-	var cfgEl = doc.getElementById('gooike-config');
+	// The server's island is the last script#gooike-config[type=application/json]: it is printed in
+	// wp_footer, after post content that could hold a look-alike element with the same id.
+	var cfgEls = doc.querySelectorAll('script#gooike-config[type="application/json"]');
+	var cfgEl = cfgEls.length ? cfgEls[cfgEls.length - 1] : null;
 	if (!cfgEl || window.Gooike) { return; }
 	var C;
 	try { C = JSON.parse(cfgEl.textContent); } catch (e) { return; }

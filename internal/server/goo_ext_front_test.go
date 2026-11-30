@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -362,4 +363,29 @@ func TestGooExtWishlist(t *testing.T) {
 
 	// Admin screen.
 	gooAdminPageOK(t, client, base+"/wp-admin/goocommerce?page=wishlists", "Silk Scarf")
+}
+
+// Store POSTs are bounded before any form is read, AJAX ones included, and the Compare route does not
+// parse the body of a POST that is not its own.
+func TestGooStorePostBodyBoundedBeforeParse(t *testing.T) {
+	_, _, srv := gooSite(t)
+	body := strings.Repeat("x", 20<<20)
+	newCtx := func(target string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return c
+	}
+	c := newCtx("/?goo-ajax=addon_upload")
+	if !srv.gooAcceptsPost(c) {
+		t.Fatal("AJAX POST not accepted")
+	}
+	if _, err := io.ReadAll(c.Request.Body); err == nil {
+		t.Error("an AJAX store POST body is not bounded")
+	}
+	c = newCtx("/shop/?goo-ajax=addon_upload")
+	gooCmpRoute(srv, c, "/shop/")
+	if c.Request.PostForm != nil || c.Request.MultipartForm != nil {
+		t.Error("the Compare route parsed a POST that is not its own")
+	}
 }

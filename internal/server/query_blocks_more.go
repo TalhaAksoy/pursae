@@ -444,6 +444,19 @@ func (s *Server) commentBlockState(rc *renderCtx, p *store.Post) *commentState {
 		ctx = rc.c.Request.Context()
 	}
 	comments, _ := s.store.ApprovedComments(ctx, p.ID, "asc", pendingEmail)
+	// The e-mail cookie only selects candidates: a pending comment is shown to its proven author
+	// (logged in, or the signed pending-comments cookie), as in commentsView.
+	if rc.c != nil {
+		comments = s.visiblePendingComments(rc.c, comments, rc.user)
+	} else {
+		kept := comments[:0]
+		for _, cm := range comments {
+			if cm.Status != "pending" || (rc.user != nil && cm.UserID == rc.user.ID) {
+				kept = append(kept, cm)
+			}
+		}
+		comments = kept
+	}
 	cs.count = len(comments)
 	if s.settings.Bool("thread_comments") {
 		cs.depth = s.settings.Int("thread_comments_depth")

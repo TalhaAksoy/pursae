@@ -104,3 +104,25 @@ func TestHeadlessGoGraphQLRootFieldCapAndIntrospection(t *testing.T) {
 		t.Errorf("token introspection: %d %s", r.Code, r.Raw)
 	}
 }
+
+// Saving an entry of a type without draft & publish publishes it, so it needs publish_posts.
+func TestHeadlessGoAdminSaveWithoutDraftAndPublishNeedsPublish(t *testing.T) {
+	base, _, srv := hgSite(t)
+	hgMustSchema(t, srv, &hgSchema{Kind: hgKindCollection, DisplayName: "Note", SingularName: "note", PluralName: "notes",
+		Fields: []hgField{{Name: "title", Type: "text", Required: true}}})
+	count := func() int {
+		var n int
+		_ = srv.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM hg_entries WHERE published_data IS NOT NULL`).Scan(&n)
+		return n
+	}
+	contrib := hgSecondUser(t, srv, base, "connie", "contributor")
+	hgEntryForm(t, contrib, base, "note", "", "save_entry", url.Values{"payload": {`{"title":"Live"}`}})
+	if n := count(); n != 0 {
+		t.Fatalf("a contributor published by saving: %d live rows", n)
+	}
+	author := hgSecondUser(t, srv, base, "arthur", "author")
+	hgEntryForm(t, author, base, "note", "", "save_entry", url.Values{"payload": {`{"title":"Live"}`}})
+	if n := count(); n != 1 {
+		t.Fatalf("an author could not save: %d live rows", n)
+	}
+}

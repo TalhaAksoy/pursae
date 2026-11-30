@@ -162,7 +162,9 @@ Legend: **✓** implemented · **≈** implemented differently (reason given) ·
   `{previewToken}`, `{uid}`, `{pluralApiId}`, `{singularApiId}` and any scalar field (`{slug}`); values
   are URL-encoded. The edit screen shows **Open preview**. ✓
 - The preview secret (Settings, regenerable) is the `{secret}` front ends compare; it also keys the
-  preview tokens. ✓
+  preview tokens (together with the site secret, so it cannot sign one alone). ✓ Every user who can open
+  an entry's preview link sees `{secret}` in it, contributors included: a front end that should show a
+  user only the draft it was opened for checks `{previewToken}` (bound to one document) instead.
 - `{previewToken}`: a signed, short-lived token (lifetime setting, 60 min by default) that reads one
   document's draft in the entry's locale: `findOne` of that document, or `find` restricted to it, with
   `status=draft`; another `locale=` is 403. Related entries, `localizations` and relation filters see

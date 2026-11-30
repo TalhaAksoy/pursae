@@ -263,3 +263,94 @@ func TestGolylangShareSlugsLanguageChange(t *testing.T) {
 		t.Errorf("%s: %d", enLink, code)
 	}
 }
+
+// An author's REST "acf" save runs the synchronization as that author: it does not reach a linked
+// translation the author may not edit.
+func TestGolylangACFSaveKeepsSaver(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ctx := context.Background()
+	acfgoActivate(t, c, base)
+	acfgoSaveGroupForm(t, c, base, 0, map[string]any{"title": "Tag", "show_in_rest": 1, "location": []any{[]any{map[string]any{"param": "post_type", "operator": "==", "value": "post"}}},
+		"fields": []any{map[string]any{"key": "field_tagline", "label": "Tagline", "name": "tagline", "type": "text"}}})
+	o := srv.pllOpts()
+	o.Sync = []string{"post_meta"}
+	if err := srv.pllSaveOpts(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	asCreateUser(t, srv, "writer", "author", asStrongPass)
+	ac := &http.Client{CheckRedirect: c.CheckRedirect}
+	ac.Jar, _ = cookiejar.New(nil)
+	if code, _, _ := asLogin(t, ac, base, "/wp-login", "writer", asStrongPass); code != http.StatusFound {
+		t.Fatalf("author login: %d", code)
+	}
+	frID, _ := pllCreatePost(t, ac, base, "?lang=fr", "Writer French")
+	enID, _ := pllCreatePost(t, c, base, "?lang=en", "Admin English")
+	pllR2Link(t, c, base, enID, map[string]int64{"fr": frID})
+	if _, err := srv.store.Pool.Exec(ctx, `UPDATE posts SET meta = coalesce(meta, '{}'::jsonb) || '{"tagline":"admin-original"}' WHERE id = $1`, enID); err != nil {
+		t.Fatal(err)
+	}
+	if code, obj, _ := pllREST(t, ac, base, http.MethodPost, "/wp-json/wp/v2/posts/"+itoa64(frID), map[string]any{"acf": map[string]any{"tagline": "author-value"}}); code != http.StatusOK {
+		t.Fatalf("author acf save: %d %v", code, obj)
+	}
+	if p, _ := srv.store.GetPost(ctx, frID); p.Meta["tagline"] != "author-value" {
+		t.Fatalf("the author's own value: %v", p.Meta["tagline"])
+	}
+	if p, _ := srv.store.GetPost(ctx, enID); p.Meta["tagline"] != "admin-original" {
+		t.Fatalf("an author's ACF save synchronized onto the administrator's translation: %v", p.Meta["tagline"])
+	}
+}
+
+// A REST translations[lang] entry cannot push out a partner the caller may not edit.
+func TestGolylangRESTTranslationsKeepUneditablePartner(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ctx := context.Background()
+	asCreateUser(t, srv, "writer", "author", asStrongPass)
+	ac := &http.Client{CheckRedirect: c.CheckRedirect}
+	ac.Jar, _ = cookiejar.New(nil)
+	if code, _, _ := asLogin(t, ac, base, "/wp-login", "writer", asStrongPass); code != http.StatusFound {
+		t.Fatalf("author login: %d", code)
+	}
+	frID, _ := pllCreatePost(t, ac, base, "?lang=fr", "Writer French")
+	adminEN, _ := pllCreatePost(t, c, base, "?lang=en", "Admin English")
+	pllR2Link(t, c, base, adminEN, map[string]int64{"fr": frID})
+	ownEN, _ := pllCreatePost(t, ac, base, "?lang=en", "Writer English")
+	pllREST(t, ac, base, http.MethodPost, "/wp-json/wp/v2/posts/"+itoa64(frID), map[string]any{"translations": map[string]int64{"en": ownEN}})
+	if got := srv.pllTranslations(ctx, pllPost, adminEN); got["fr"] != frID {
+		t.Fatalf("the administrator's post was pushed out of its group: %v", got)
+	}
+	// The administrator may still relink.
+	pllR2Link(t, c, base, frID, map[string]int64{"en": ownEN})
+	if got := srv.pllTranslations(ctx, pllPost, frID); got["en"] != ownEN {
+		t.Fatalf("administrator relink: %v", got)
+	}
+}
+
+// A single-language translator saves its own language's strings but cannot delete or clean the
+// shared strings, which would remove every other language's translations.
+func TestGolylangTranslatorCannotDeleteStrings(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ctx := context.Background()
+	id := asCreateUser(t, srv, "transl", "author", asStrongPass)
+	if err := srv.store.SetUserCapExceptions(ctx, id, map[string]string{"translate_en": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	tc := &http.Client{CheckRedirect: c.CheckRedirect}
+	tc.Jar, _ = cookiejar.New(nil)
+	if code, _, _ := asLogin(t, tc, base, "/wp-login", "transl", asStrongPass); code != http.StatusFound {
+		t.Fatalf("login: %d", code)
+	}
+	_, _ = srv.store.Pool.Exec(ctx, `INSERT INTO pll_string_sources (original, source, last_seen) VALUES ('Footer note', 'page', now())`)
+	_ = srv.pllSetString(ctx, "fr", "Footer note", "Note de pied")
+	srv.pllFlushStrings()
+	_, body, _ := get(t, tc, base+"/wp-admin/admin?page=mlang_strings")
+	if code, _, _ := post(t, tc, base+"/wp-admin/admin?page=mlang_strings", url.Values{"_wpnonce": {formNonce(t, body)}, "action": {"delete"},
+		"strings[]": {"Footer note"}, "clean": {"1"}}); code != http.StatusFound {
+		t.Fatalf("post: %d", code)
+	}
+	if srv.pllStringMap(ctx, "fr")["Footer note"] != "Note de pied" {
+		t.Fatal("a translate_en translator deleted the French translation")
+	}
+	if src, _, _, _ := pllSourceRow(t, srv, "Footer note"); src == "" {
+		t.Fatal("a translator deleted the string's registration")
+	}
+}

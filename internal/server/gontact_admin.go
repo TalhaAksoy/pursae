@@ -323,7 +323,7 @@ func (s *Server) gontactSaveScreen(c *gin.Context, f *gfForm) {
 	if loc := c.PostForm("wpcf7-locale"); loc != "" {
 		f.Locale = loc
 	}
-	f.Form = strings.ReplaceAll(c.PostForm("wpcf7-form"), "\r\n", "\n")
+	f.Form = gontactKsesForm(u, strings.ReplaceAll(c.PostForm("wpcf7-form"), "\r\n", "\n"))
 	readMail := func(prefix string) gfMail {
 		g := func(k string) string { return strings.ReplaceAll(c.PostForm(prefix+"["+k+"]"), "\r\n", "\n") }
 		return gfMail{Active: g("active") != "", Subject: g("subject"), Sender: g("sender"), Recipient: g("recipient"), Body: g("body"),

@@ -304,6 +304,10 @@ func (s *Server) userDelete(c *gin.Context) {
 			c.String(http.StatusForbidden, "Sorry, you are not allowed to delete this user.")
 			return
 		}
+		if x, err := s.store.UserByID(c, id); err == nil && !s.actorMayManageUser(c, u, x) {
+			c.String(http.StatusForbidden, "Sorry, you are not allowed to delete this user.")
+			return
+		}
 		if x, err := s.store.UserByID(c, id); err == nil && s.removingLastAdmin(c, x, nil) {
 			c.String(http.StatusForbidden, "Sorry, you are not allowed to delete the last administrator.")
 			return
@@ -472,6 +476,54 @@ func (s *Server) actorMayEditUserRoles(ctx context.Context, actor, target *store
 		}
 	}
 	return true
+}
+
+// actorMayManageUser reports whether actor may act on another account's credentials or lifecycle
+// (e-mail, password, application passwords, second factors, deletion). Administrators (manage_options)
+// may; a delegated user manager (edit_users / delete_users without manage_options) may act only on a user
+// whose roles it could itself give (the rank rule role changes use) and who holds no privileged
+// capability the actor lacks, so it can never take over or remove an administrator.
+func (s *Server) actorMayManageUser(ctx context.Context, actor, target *store.User) bool {
+	if actor == nil || target == nil {
+		return false
+	}
+	if actor.ID == target.ID || actor.Can("manage_options", nil) {
+		return true
+	}
+	if actorLevel(target) > actorLevel(actor) {
+		return false
+	}
+	for _, cap := range privilegedUserCaps {
+		if target.Can(cap, nil) && !actor.Can(cap, nil) {
+			return false
+		}
+	}
+	for _, slug := range target.Roles {
+		caps, ok := s.roleCapabilityMap(ctx, slug)
+		if !ok {
+			continue
+		}
+		if levelOf(caps) > actorLevel(actor) {
+			return false
+		}
+		for _, cap := range privilegedUserCaps {
+			if caps[cap] && !actor.Can(cap, nil) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// actorAccountMayManageUser is actorMayManageUser for the account behind a REST credential: the rank
+// is the account's, not the scoped copy's (an application password's scope is checked on its own).
+func (s *Server) actorAccountMayManageUser(ctx context.Context, actor, target *store.User) bool {
+	if actor != nil && target != nil && actor.ID != target.ID {
+		if full, err := s.store.UserByID(ctx, actor.ID); err == nil {
+			actor = full
+		}
+	}
+	return s.actorMayManageUser(ctx, actor, target)
 }
 
 // removingLastAdmin reports whether newRoles would leave the site with no administrator.

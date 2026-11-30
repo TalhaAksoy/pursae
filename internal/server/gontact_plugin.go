@@ -319,6 +319,9 @@ func gontactFormFromPost(p *store.Post) *gfForm {
 
 // gontactSave inserts or updates a form (WPCF7_ContactForm::save()).
 func (s *Server) gontactSave(ctx context.Context, f *gfForm, editorID int64) error {
+	if err := s.gontactCheckAttachments(ctx, f, editorID); err != nil {
+		return err
+	}
 	if f.Hash == "" {
 		sum := sha1.Sum([]byte(gfRandomHex(16) + strconv.FormatInt(time.Now().UnixNano(), 10)))
 		f.Hash = hex.EncodeToString(sum[:])

@@ -339,7 +339,7 @@ func (s *Server) gooNormalizeProduct(p *gooProduct) {
 	if !p.ManageStock && p.Type != gooTypeVariation {
 		p.StockQuantity = nil
 	}
-	if p.StockStatus == "" {
+	if gooStockLabels[p.StockStatus] == "" { // an enum: an empty or unknown value is never stored
 		p.StockStatus = "instock"
 	}
 }

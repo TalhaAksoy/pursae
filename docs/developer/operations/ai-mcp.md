@@ -210,7 +210,8 @@ go to stderr.
 Each tool maps to a REST route listed in [Endpoints](../rest-api/endpoints.md); a refused call comes
 back as a tool error with the REST error code (`rest_forbidden`, `rest_scope_forbidden`, …).
 A tool whose schema has `additionalProperties: false` refuses arguments it does not list, and no tool
-but `rest_request` accepts `_method` (it would change the HTTP method of the route).
+but `rest_request` accepts `_method` (it would change the HTTP method of the route). A `rest_request`
+path must be percent-encoded: raw spaces, control bytes (CR/LF) and `#` are refused.
 
 Tool annotations follow the MCP spec, so clients can ask before risky calls: `readOnlyHint` is true for
 the reading tools (and `seo_analyze`, which stores nothing); `destructiveHint` is true for every other

@@ -324,6 +324,9 @@ const MaxImagePixels = 100_000_000
 // CDN image service's semaphore (gocdn_img.go).
 var processSem = make(chan struct{}, max(1, min(4, runtime.NumCPU()/2)))
 
+// ProcessSlotsInUse is how many decode slots are taken (tests check that work runs under one).
+func ProcessSlotsInUse() int { return len(processSem) }
+
 // BigImageThreshold is the big_image_size_threshold default.
 const BigImageThreshold = 2560
 

@@ -117,8 +117,7 @@ func (s *Server) mediaPrivateSigner(ctx context.Context, rel string) bool {
 		return v
 	}
 	a := s.mediaPrivateOwner(c, rel)
-	allowed := a != nil && canEditAttachment(u, a) &&
-		(!s.mediaCommerceDownload(c, a) || u.Can("manage_woocommerce", nil) || u.Can("edit_products", nil))
+	allowed := s.mediaPrivateAllowed(c, u, a)
 	memo[rel] = allowed
 	if a != nil {
 		for _, f := range gocdnAttachmentFiles(a) { // its sizes and original need no lookup of their own
@@ -126,6 +125,13 @@ func (s *Server) mediaPrivateSigner(ctx context.Context, rel string) bool {
 		}
 	}
 	return allowed
+}
+
+// mediaPrivateAllowed reports whether u may read the private file of attachment a: edit it, and for a
+// Pursae Commerce downloadable file, manage the store.
+func (s *Server) mediaPrivateAllowed(ctx context.Context, u *store.User, a *store.Attachment) bool {
+	return u != nil && a != nil && u.Can("upload_files", nil) && canEditAttachment(u, a) &&
+		(!s.mediaCommerceDownload(ctx, a) || u.Can("manage_woocommerce", nil) || u.Can("edit_products", nil))
 }
 
 // mediaPrivateOwner is the attachment a private uploads path belongs to: its main file, one of its
@@ -216,7 +222,7 @@ func (s *Server) mediaPrivateDeliver(c *gin.Context, rel string, download, redir
 	if !s.gocdnTracking() {
 		return false
 	}
-	it := s.gocdnItemByPath(ctx, rel)
+	it := s.gocdnLiveItemByPath(ctx, rel) // never a deleted attachment's row pending its object delete
 	if it == nil {
 		return false
 	}

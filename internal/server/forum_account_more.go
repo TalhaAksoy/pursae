@@ -65,7 +65,7 @@ func (s *Server) forumChangeEmailPost(c *gin.Context) {
 		return
 	}
 	if !strings.EqualFold(newEmail, u.Email) {
-		if _, taken, err := s.store.LoginOrEmailTaken(ctx, newEmail, newEmail); err != nil || taken {
+		if _, taken, err := s.store.LoginOrEmailTakenExcept(ctx, newEmail, newEmail, u.ID); err != nil || taken {
 			s.forumAccountFail(c, page(), "verify", http.StatusUnprocessableEntity, "An account with this email already exists. Log in instead.")
 			return
 		}

@@ -484,20 +484,20 @@ func (s *Server) wbDynContext(c *gin.Context, object string, q *siteQuery) (webb
 		}
 	}
 	if v.Post != nil {
-		dp := s.wbDynPost(ctx, v.Post, lb)
+		dp := s.wbDynPost(ctx, currentUser(c), v.Post, lb)
 		out.Post = &dp
 	}
 	for i, pv := range v.Posts {
 		if i >= webbuilder.MaxLoopPerPage {
 			break
 		}
-		out.Posts = append(out.Posts, s.wbDynPost(ctx, pv, lb))
+		out.Posts = append(out.Posts, s.wbDynPost(ctx, currentUser(c), pv, lb))
 	}
 	if len(out.Posts) == 0 && v.Post != nil && q.Post != nil {
 		// A singular view lists no posts of its own: sample the recent entries so the editor can
 		// draw loop cards (query and related loops) and the post navigation.
 		for _, pv := range s.wbDynSamplePosts(ctx, c, q.Post, v.Post, lb) {
-			out.Posts = append(out.Posts, s.wbDynPost(ctx, pv, lb))
+			out.Posts = append(out.Posts, s.wbDynPost(ctx, currentUser(c), pv, lb))
 		}
 	}
 	cur := q.Paged
@@ -695,7 +695,7 @@ func wbDynMenu(items []*store.MenuItem) []webbuilder.DynMenuItem {
 }
 
 // wbDynPost is DynPost of a post view.
-func (s *Server) wbDynPost(ctx context.Context, pv *postView, lb *links.Builder) webbuilder.DynPost {
+func (s *Server) wbDynPost(ctx context.Context, u *store.User, pv *postView, lb *links.Builder) webbuilder.DynPost {
 	p := pv.Post
 	dp := webbuilder.DynPost{ID: pv.ID, Type: pv.Type, Title: wbPlain(string(pv.Title)), URL: pv.Permalink,
 		ContentHTML: strings.TrimSpace(wbUGC().Sanitize(string(pv.Content))),
@@ -706,7 +706,9 @@ func (s *Server) wbDynPost(ctx context.Context, pv *postView, lb *links.Builder)
 	if p == nil {
 		return dp
 	}
-	if p.Password != "" {
+	if msg, hidden := s.gmemListingExcerpt(ctx, u, p.ID); hidden {
+		dp.Excerpt = wbPlain(msg) // Memberships: the restriction message, not the post's text
+	} else if p.Password != "" {
 		dp.Excerpt = "There is no excerpt because this is a protected post."
 	} else if p.Excerpt != "" {
 		dp.Excerpt = wbPlain(p.Excerpt)

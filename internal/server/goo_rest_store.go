@@ -551,6 +551,9 @@ func (s *Server) gooStoreProduct(c *gin.Context, req *restRequest) {
 	if err == nil && s.gooHiddenProduct(c, p.ID) { // Memberships "hide completely"
 		err = errNotFound
 	}
+	if err == nil && p.Type == gooTypeVariation && !s.gooVariationParentPublished(ctx, p) {
+		err = errNotFound // a variation of an unpublished (draft, pending, private) product
+	}
 	if err != nil || (p.Status != "publish" && !(p.Type == gooTypeVariation && p.Status == "private")) {
 		restErr(c, http.StatusNotFound, "woocommerce_rest_product_invalid_id", "Invalid product ID.")
 		return
@@ -878,4 +881,15 @@ func (s *Server) gooStoreCollectionData(c *gin.Context, req *restRequest) {
 		out["stock_status_counts"] = counts
 	}
 	s.gooStoreRespond(c, http.StatusOK, out)
+}
+
+// gooVariationParentPublished reports whether a variation's product is published: a variation is
+// stored as "publish" whatever its parent's status.
+func (s *Server) gooVariationParentPublished(ctx context.Context, v *gooProduct) bool {
+	if v.ParentID == 0 {
+		return false
+	}
+	var st string
+	_ = s.store.Pool.QueryRow(ctx, `SELECT status FROM posts WHERE id = $1`, v.ParentID).Scan(&st)
+	return st == "publish"
 }

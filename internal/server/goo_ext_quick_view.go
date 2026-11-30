@@ -228,6 +228,13 @@ func gooQVRoute(s *Server, c *gin.Context, path string) bool {
 	c.Header("Cache-Control", "no-store")
 	id, _ := strconv.ParseInt(c.Query("product_id"), 10, 64)
 	p, err := s.gooGetProduct(c, id)
+	if err == nil && gooXCVisible(p) {
+		// The single product page's per-visitor rules: Memberships' hide and redirect modes.
+		u := currentUser(c)
+		if s.gooSingleAccess(c, p.ID, "product") != "" || s.gooHiddenProduct(withPluginUser(c.Request.Context(), u), p.ID) {
+			err = errNotFound
+		}
+	}
 	if err != nil || !gooXCVisible(p) {
 		c.Data(http.StatusNotFound, "text/html; charset=utf-8", []byte(`<p class="woocommerce-info">This product is not available.</p>`))
 		return true
@@ -287,10 +294,17 @@ func (s *Server) gooQVSummary(c *gin.Context, p *gooProduct) template.HTML {
 			strconv.Itoa(p.RatingCount) + `</span> ` + reviews + `)</a></div>`)
 	}
 	b.WriteString(`<p class="price">` + string(s.gooXCPriceHTML(ctx, p)) + `</p>`)
-	if p.Post != nil && strings.TrimSpace(p.Post.Excerpt) != "" {
+	short := ""
+	if p.Post != nil && !s.passwordRequired(c, p.Post) { // a protected product's text needs its password
+		short = p.Post.Excerpt
+	}
+	// Memberships: the product page's rule for a view-restricted product (no short description
+	// unless the plan shows excerpts; members-only shortcodes resolved).
+	_, short = s.gmemStoreProductText(withPluginUser(c.Request.Context(), currentUser(c)), p, "", short)
+	if strings.TrimSpace(short) != "" {
 		// The modal assigns this markup with innerHTML. A short description is plain text there:
 		// tags are stripped, then escaped, so a stored <img onerror> cannot run.
-		b.WriteString(`<div class="woocommerce-product-details__short-description">` + gooEsc(wp.StripTags(p.Post.Excerpt)) + `</div>`)
+		b.WriteString(`<div class="woocommerce-product-details__short-description">` + gooEsc(wp.StripTags(short)) + `</div>`)
 	}
 	b.WriteString(string(s.gooQVCartForm(c, p, link)))
 

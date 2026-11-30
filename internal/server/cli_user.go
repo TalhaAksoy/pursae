@@ -490,7 +490,7 @@ func cliUserUpdate(c *cli.Ctx, e *cliEnv) error {
 				return cli.Errorf("%s", msg)
 			}
 			if !strings.EqualFold(v, u.Email) {
-				if _, taken, err := s.store.LoginOrEmailTaken(ctx, "", v); err != nil {
+				if _, taken, err := s.store.LoginOrEmailTakenExcept(ctx, "", v, u.ID); err != nil {
 					return err
 				} else if taken {
 					return cli.Errorf("the e-mail address '%s' is already registered", v)

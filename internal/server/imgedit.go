@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"image"
 	"math/rand/v2"
 	"net/http"
 	"path"
@@ -110,24 +111,28 @@ func parseHistory(raw string) []media.Op {
 	return ops
 }
 
+// imgeditApplyOps applies an edit history; a variable for tests.
+var imgeditApplyOps = media.ApplyOps
+
 // imgeditPreview is stream_preview_image(): the current image with the history applied, preview-sized.
 func (s *Server) imgeditPreview(c *gin.Context, a *store.Attachment) {
 	_ = s.gocdnEnsureLocal(c, a.FilePath) // GoCDN: the file may live only in the bucket
-	img, format, err := media.Decode(s.cfg.UploadsDir, a.FilePath)
-	if err != nil {
-		c.String(http.StatusOK, "-1")
-		return
-	}
-	img = media.ApplyOps(img, parseHistory(c.Query("history")))
-	b := img.Bounds()
-	if r := media.PreviewRatio(b.Dx(), b.Dy()); r < 1 {
-		img = media.Resize(img, max(1, int(float64(b.Dx())*r)), max(1, int(float64(b.Dy())*r)))
-	}
-	if format != "jpeg" && format != "gif" {
-		format = "png"
-	}
+	// The transforms and the encode run under the decode slot (media.DecodeAndProcess), like the REST
+	// edit route: they cost far more than the decode, and the slot bounds them process-wide.
 	var buf bytes.Buffer
-	if err := media.EncodeTo(&buf, img, format); err != nil {
+	var format string
+	err := media.DecodeAndProcess(s.cfg.UploadsDir, a.FilePath, func(img image.Image, f string) error {
+		img = imgeditApplyOps(img, parseHistory(c.Query("history")))
+		b := img.Bounds()
+		if r := media.PreviewRatio(b.Dx(), b.Dy()); r < 1 {
+			img = media.Resize(img, max(1, int(float64(b.Dx())*r)), max(1, int(float64(b.Dy())*r)))
+		}
+		if format = f; format != "jpeg" && format != "gif" {
+			format = "png"
+		}
+		return media.EncodeTo(&buf, img, format)
+	})
+	if err != nil {
 		c.String(http.StatusOK, "-1")
 		return
 	}
@@ -140,30 +145,7 @@ func (s *Server) imgeditPreview(c *gin.Context, a *store.Attachment) {
 func (s *Server) imgeditSave(c *gin.Context, a *store.Attachment, scale bool) map[string]any {
 	_ = s.gocdnEnsureLocal(c, a.FilePath) // GoCDN: the file may live only in the bucket
 	before := gocdnAttachmentFiles(a)
-	img, format, err := media.Decode(s.cfg.UploadsDir, a.FilePath)
-	if err != nil {
-		return map[string]any{"error": "Unable to edit this image."}
-	}
-	if format != "jpeg" && format != "png" && format != "gif" {
-		return map[string]any{"error": "Images of this type can't be edited yet."}
-	}
 	target := c.DefaultPostForm("target", "all")
-	if scale {
-		fw, _ := strconv.Atoi(c.PostForm("fwidth"))
-		fh, _ := strconv.Atoi(c.PostForm("fheight"))
-		b := img.Bounds()
-		if fw < 1 || fh < 1 || fw > b.Dx() || fh > b.Dy() {
-			return map[string]any{"error": "Images cannot be scaled to a size larger than the original."}
-		}
-		img = media.Resize(img, fw, fh)
-		target = "all"
-	} else {
-		ops := parseHistory(c.PostForm("history"))
-		if len(ops) == 0 {
-			return map[string]any{"error": "Nothing to save, the image has not changed."}
-		}
-		img = media.ApplyOps(img, ops)
-	}
 	dir, file := path.Split(a.FilePath)
 	ext := path.Ext(file)
 	base := strings.TrimSuffix(file, ext)
@@ -171,8 +153,42 @@ func (s *Server) imgeditSave(c *gin.Context, a *store.Attachment, scale bool) ma
 		base = base[:i] // drop a previous edit suffix
 	}
 	newRel := fmt.Sprintf("%s%s-e%d%s", dir, base, time.Now().UnixMilli(), ext)
-	if err := media.WriteFile(s.cfg.UploadsDir, newRel, img, format); err != nil {
-		return map[string]any{"error": "Unable to save the image."}
+	// Decode, transform and write under the decode slot (media.DecodeAndProcess), like the REST edit
+	// route; the sub-sizes below take the slot again themselves.
+	var fail map[string]any
+	err := media.DecodeAndProcess(s.cfg.UploadsDir, a.FilePath, func(img image.Image, format string) error {
+		if format != "jpeg" && format != "png" && format != "gif" {
+			fail = map[string]any{"error": "Images of this type can't be edited yet."}
+			return nil
+		}
+		if scale {
+			fw, _ := strconv.Atoi(c.PostForm("fwidth"))
+			fh, _ := strconv.Atoi(c.PostForm("fheight"))
+			b := img.Bounds()
+			if fw < 1 || fh < 1 || fw > b.Dx() || fh > b.Dy() {
+				fail = map[string]any{"error": "Images cannot be scaled to a size larger than the original."}
+				return nil
+			}
+			img = media.Resize(img, fw, fh)
+			target = "all"
+		} else {
+			ops := parseHistory(c.PostForm("history"))
+			if len(ops) == 0 {
+				fail = map[string]any{"error": "Nothing to save, the image has not changed."}
+				return nil
+			}
+			img = imgeditApplyOps(img, ops)
+		}
+		if err := media.WriteFile(s.cfg.UploadsDir, newRel, img, format); err != nil {
+			fail = map[string]any{"error": "Unable to save the image."}
+		}
+		return nil
+	})
+	if err != nil {
+		return map[string]any{"error": "Unable to edit this image."}
+	}
+	if fail != nil {
+		return fail
 	}
 	info, err := media.ProcessImage(s.cfg.UploadsDir, newRel, s.imageSizes())
 	if err != nil {

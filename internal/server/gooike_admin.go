@@ -659,7 +659,8 @@ func gooikeURL(v string) string {
 	if v == "" {
 		return ""
 	}
-	if strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") {
+	v = strings.TrimSpace(v)
+	if strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") && !strings.HasPrefix(v, "/\\") {
 		return v
 	}
 	if u, err := url.Parse(v); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {

@@ -199,14 +199,16 @@ func (s *Server) seogoRescoreSaved(c *gin.Context, p *store.Post) {
 // seogoStoreScores keeps the current scores in meta for the dashboard and the bulk editor.
 func (s *Server) seogoStoreScores(ctx context.Context, p *store.Post) {
 	sc := &seogoCtx{s: s, ctx: ctx, lb: s.links(ctx), Kind: s.seogoQueryForPost(ctx, p).Kind, Post: p}
-	in := s.seogoAnalysisInputFor(ctx, sc)
+	in := s.seogoAnalysisInputFor(ctx, sc, nil)
 	seo, read := seogoAnalyzeSEO(in), seogoAnalyzeReadability(in)
 	p.Meta[seogoKey("seo_score")] = strconv.Itoa(seo.Score)
 	p.Meta[seogoKey("read_score")] = strconv.Itoa(read.Score)
 	p.Meta[seogoKey("rm_score")] = strconv.Itoa(seo.Points)
 }
 
-func (s *Server) seogoAnalysisInputFor(ctx context.Context, sc *seogoCtx) seogoAnalysisInput {
+// seogoAnalysisInputFor builds the analysis input. viewer is the user the result is shown to: the
+// "previously used keyphrase" titles name only posts viewer may read (nil: a server-side score).
+func (s *Server) seogoAnalysisInputFor(ctx context.Context, sc *seogoCtx, viewer *store.User) seogoAnalysisInput {
 	p := sc.Post
 	in := seogoAnalysisInput{SEOTitle: sc.title(), PostTitle: p.Title, Description: sc.description(), Slug: p.Slug, Content: p.Content,
 		Keywords: seogoFocusList(seogoMeta(p.Meta, "focus")), Cornerstone: seogoMeta(p.Meta, "cornerstone") == "1",
@@ -226,16 +228,22 @@ func (s *Server) seogoAnalysisInputFor(ctx context.Context, sc *seogoCtx) seogoA
 		in.URL = s.seogoPostLoc(ctx, sc.lb, p)
 	}
 	if len(in.Keywords) > 0 {
-		rows, err := s.store.Pool.Query(ctx, `SELECT title FROM posts WHERE id <> $1 AND type IN ('post','page') AND status IN ('publish','future','draft','pending','private')
+		rows, err := s.store.Pool.Query(ctx, `SELECT id FROM posts WHERE id <> $1 AND type IN ('post','page') AND status IN ('publish','future','draft','pending','private')
 			AND lower(trim(split_part(coalesce(meta->>'_seogo_focus', meta->>'_yoast_wpseo_focuskw', meta->>'rank_math_focus_keyword', ''), ',', 1))) = lower($2) LIMIT 10`, p.ID, in.Keywords[0])
 		if err == nil {
+			var ids []int64
 			for rows.Next() {
-				var t string
-				if rows.Scan(&t) == nil {
-					in.UsedBy = append(in.UsedBy, t)
+				var id int64
+				if rows.Scan(&id) == nil {
+					ids = append(ids, id)
 				}
 			}
 			rows.Close()
+			for _, id := range ids {
+				if o, err := s.store.GetPost(ctx, id); err == nil && (viewer == nil || o.Status == "publish" || viewer.Can("read_post", o)) {
+					in.UsedBy = append(in.UsedBy, o.Title)
+				}
+			}
 		}
 	}
 	return in
@@ -319,7 +327,7 @@ func (s *Server) seogoRESTAnalyze(c *gin.Context, r *restRequest) {
 		}
 	}
 	sc := &seogoCtx{s: s, ctx: ctx, lb: s.links(ctx), Kind: s.seogoQueryForPost(ctx, p).Kind, Post: p}
-	in := s.seogoAnalysisInputFor(ctx, sc)
+	in := s.seogoAnalysisInputFor(ctx, sc, restCurrent(c))
 	if p.Status == "auto-draft" || in.URL == "" {
 		cp := *p
 		cp.Status = "publish"

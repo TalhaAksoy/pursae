@@ -1553,11 +1553,15 @@ func (s *Server) hgAdminCaps(c *gin.Context, u *store.User, sc *hgSchema, do, do
 			return deny
 		}
 		// A reviewed type's Publish button still publishes (an approved draft): the same right as publish_entry.
-		if c.PostForm("publish") == "1" && !u.Can("publish_posts", nil) {
+		// A type without draft & publish publishes on every save (hgSaveEntryOnce): that is a publication.
+		if (c.PostForm("publish") == "1" || !sc.DraftAndPublish) && !u.Can("publish_posts", nil) {
 			return deny
 		}
 	default: // discard_entry, restore_version
 		if !own && !u.Can("edit_others_posts", nil) {
+			return deny
+		}
+		if action == "restore_version" && !sc.DraftAndPublish && !u.Can("publish_posts", nil) {
 			return deny
 		}
 	}

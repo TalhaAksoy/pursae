@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"wpgo/internal/auth"
+	"wpgo/internal/cache"
 	"wpgo/internal/links"
 	"wpgo/internal/store"
 )
@@ -185,10 +186,18 @@ func (s *Server) embedRoute(c *gin.Context) {
 		p = q.Post
 	}
 	if p == nil {
+		c.Header(cache.HeaderTags, "404") // purgePost purges 404s: a post published later gets its embed
 		c.String(http.StatusNotFound, s.embedPage(c, nil))
 		c.Abort()
 		return
 	}
+	// Tagged like the post's own page, so a change (private, draft, password, trash) purges the
+	// cached embed too.
+	tags := []string{"post:" + itoa64(p.ID), "author:" + itoa64(p.AuthorID), "feed"}
+	if p.FeaturedMediaID > 0 {
+		tags = append(tags, "media:"+itoa64(p.FeaturedMediaID))
+	}
+	c.Header(cache.HeaderTags, strings.Join(tags, ","))
 	c.String(http.StatusOK, s.embedPage(c, p))
 	c.Abort()
 }

@@ -276,6 +276,15 @@ func (s *Server) forumViewForum(c *gin.Context, rt forumRoute, p *forumPage) boo
 
 // Topic -----------------------------------------------------------------------------------------------
 
+// forumTopicReadable is forumTopicVisible plus Pursae Commerce Memberships: a topic a plan restricts
+// is kept from non-members (moderators still see it to moderate), like a restricted post.
+func (s *Server) forumTopicReadable(ctx context.Context, u *store.User, t *forumTopic, forumOK bool) bool {
+	if !forumTopicVisible(u, t, forumOK) {
+		return false
+	}
+	return u.Can(capForumModerate, nil) || !s.gmemHidesPost(ctx, u, t.ID)
+}
+
 // forumTopicVisible reports whether u may see topic t: published (in a published forum) for
 // everyone; pending for its author; anything for moderators.
 func forumTopicVisible(u *store.User, t *forumTopic, forumOK bool) bool {
@@ -302,7 +311,7 @@ func (s *Server) forumViewTopic(c *gin.Context, rt forumRoute, p *forumPage) boo
 	}
 	u := currentUser(c)
 	f, ferr := s.forumByID(ctx, t.ForumID)
-	if !forumTopicVisible(u, t, ferr == nil) {
+	if !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		return false
 	}
 	// The canonical slug (and no /page/1/).
@@ -388,7 +397,7 @@ func (s *Server) forumViewReply(c *gin.Context, rt forumRoute) bool {
 	}
 	u := currentUser(c)
 	_, ferr := s.forumByID(ctx, t.ForumID)
-	if !forumTopicVisible(u, t, ferr == nil) {
+	if !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		return false
 	}
 	if (r.Status != "publish" || r.Spam) && !u.Can(capForumModerate, nil) {
@@ -457,7 +466,7 @@ func (s *Server) forumViewEdit(c *gin.Context, rt forumRoute, p *forumPage) bool
 		return false
 	}
 	f, ferr := s.forumByID(ctx, t.ForumID)
-	if !forumTopicVisible(u, t, ferr == nil) {
+	if !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		return false
 	}
 	st := s.forumLoad()

@@ -101,7 +101,8 @@ section: operations
     proxies (`PURSAE_TRUSTED_PROXIES`) are never limited, since without a forwarded header they carry
     every visitor. The visitor address is the one [the proxy settings](reverse-proxy-and-tls.md) derive.
     The count is kept in each process's memory: with several instances behind a load balancer each
-    counts separately.
+    counts separately. Each item of a REST `batch/v1` request counts as a request of its own and is
+    matched against the request rules below.
   - **request rules** (a basic WAF) on the URL path, the query string (decoded twice) and the
     `User-Agent`, never a request body (post content, block markup and theme code are legitimate
     input there): path traversal, null bytes, probes for `.env`, `.git`, `wp-config.php` and similar

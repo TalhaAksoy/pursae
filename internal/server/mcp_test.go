@@ -164,3 +164,25 @@ func TestMCPToolAnnotations(t *testing.T) {
 		}
 	}
 }
+
+// A rest_request path is the target of an in-process request line: raw spaces, CR/LF and other
+// control bytes (header injection) are refused, percent-encoded ones are kept.
+func TestMCPRestRouteRejectsRawQueryBytes(t *testing.T) {
+	if got, ok := mcpRestRoute("/wp/v2/posts?search=a%0D%0Ab&per_page=5"); !ok || got != "/wp/v2/posts?search=a%0D%0Ab&per_page=5" {
+		t.Fatalf("encoded query: %q %v", got, ok)
+	}
+	for _, p := range []string{
+		"/wp/v2/posts?a=1 HTTP/1.1\r\nX-Forwarded-For: 1.2.3.4\r\nY: ",
+		"/wp/v2/posts?a=1\nX-Forwarded-For: 1.2.3.4",
+		"/wp/v2/posts?a=1\rb",
+		"/wp/v2/posts?a=1 b",
+		"/wp/v2/posts?a=1\tb",
+		"/wp/v2/posts?a=\x7f",
+		"/wp/v2/posts?a=1#frag",
+		"/wp/v2/po sts",
+	} {
+		if _, ok := mcpRestRoute(p); ok {
+			t.Errorf("accepted %q", p)
+		}
+	}
+}

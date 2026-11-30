@@ -99,6 +99,7 @@
 		<p>Each login asks for a 6-digit code we e-mail you. We'll send a code to confirm the address first.</p>
 		<form method="post" action="/wp-admin/admin?page=adminsecgo-account"><input type="hidden" name="_wpnonce" value="{{.Nonce}}">
 			<p><label for="adminsec-email">E-mail address</label><br><input type="email" name="email" id="adminsec-email" class="regular-text" value="{{.SetupEmail}}" required></p>
+			{{if .F.Passkeys}}<p><label>Current password <input type="password" name="adminsec_password" autocomplete="current-password" required></label></p>{{end}}
 			<p><button type="submit" name="adminsec_do" value="mfa_send" class="button button-primary">Send a confirmation code</button></p></form>
 		{{end}}
 	</div>
@@ -115,6 +116,7 @@
 		{{else}}
 		<p>Use a time-based code from an app on your phone: the strongest option, and it works without e-mail.</p>
 		<form method="post" action="/wp-admin/admin?page=adminsecgo-account"><input type="hidden" name="_wpnonce" value="{{.Nonce}}">
+			<p><label>Current password <input type="password" name="adminsec_password" autocomplete="current-password" required></label></p>
 			<p><button type="submit" name="adminsec_do" value="totp_start" class="button button-primary">Set up the app</button></p></form>
 		{{end}}
 	</div>

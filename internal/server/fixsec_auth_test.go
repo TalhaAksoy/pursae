@@ -187,3 +187,49 @@ func TestFixsecWebhookURLsMasked(t *testing.T) {
 		t.Errorf("masked urls not dropped: %v", back)
 	}
 }
+
+// A wp:user relation filter or sort is no oracle for an anonymous caller: with user enumeration
+// blocked, it matches only authors of published content (the accounts populate shows).
+func TestHeadlessUserRelationFilterNoOracle(t *testing.T) {
+	base, _, srv := hgSite(t)
+	ctx := context.Background()
+	if !srv.blockEnumeration() {
+		t.Skip("user enumeration is not blocked by default here")
+	}
+	hidden := asCreateUser(t, srv, "quietzed", "subscriber", asStrongPass)
+	if _, err := srv.store.Pool.Exec(ctx, `UPDATE users SET display_name = 'Quiet Zed' WHERE id = $1`, hidden); err != nil {
+		t.Fatal(err)
+	}
+	hgMustSchema(t, srv, &hgSchema{Kind: hgKindCollection, DisplayName: "Note", SingularName: "note", PluralName: "notes", Fields: []hgField{
+		{Name: "title", Type: "text"}, {Name: "writer", Type: "relation", Relation: "manyToOne", Target: "wp:user"}}})
+	full := hgNewToken(t, srv, &hgToken{Name: "Full", Kind: "full-access"})
+	for title, writer := range map[string]int64{"by-hidden": hidden, "by-admin": 1} {
+		if r := hgCall(t, base, "POST", "/notes", full, map[string]any{"data": map[string]any{"title": title, "writer": writer}}); r.Code != 201 {
+			t.Fatalf("create %s: %d %s", title, r.Code, r.Raw)
+		}
+	}
+	// The administrator authored published content (the install's Hello World post).
+	st := srv.hgLoad()
+	st.Public = map[string][]string{"note": {"find", "findOne"}}
+	if err := srv.hgSaveSettings(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) int {
+		r := hgCall(t, base, "GET", "/notes?"+q, "", nil)
+		if r.Code != 200 {
+			t.Fatalf("%s: %d %s", q, r.Code, r.Raw)
+		}
+		return len(r.list())
+	}
+	if n := count("filters[writer][id][$eq]=1"); n != 1 {
+		t.Fatalf("control: a public author's filter matches %d", n)
+	}
+	for _, q := range []string{"filters[writer][name][$eq]=Quiet%20Zed", "filters[writer][slug][$eq]=quietzed", "filters[writer][id][$eq]=" + itoa64(hidden)} {
+		if n := count(q); n != 0 {
+			t.Errorf("anonymous filter on a hidden account matches (%s): %d", q, n)
+		}
+	}
+	if n := count("filters[writer][id][$eq]=" + itoa64(hidden) + "&status=published"); n != 0 {
+		t.Errorf("anonymous filter on a hidden account matches (published): %d", n)
+	}
+}

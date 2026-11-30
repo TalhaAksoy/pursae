@@ -1026,25 +1026,14 @@ func (s *Server) wp2pLoadRun(ctx context.Context, id string) (*wp2pRun, error) {
 			r.rep.Unmapped = map[string]int{}
 		}
 	}
+	// The import runs as the administrator who opened it, and only while they still may import:
+	// it never falls back to another administrator's authority.
 	u, err := s.store.UserByID(ctx, createdBy)
-	if err != nil {
-		u, err = s.wp2pFirstAdmin(ctx)
-		if err != nil {
-			return nil, errors.New("there is no administrator to import as")
-		}
+	if err != nil || u == nil || !u.Can("manage_options", nil) || !u.Can("import", nil) {
+		return nil, errors.New("the administrator who started this import can no longer import into this site")
 	}
 	r.u = u
 	return r, nil
-}
-
-// wp2pFirstAdmin is the administrator with the lowest id.
-func (s *Server) wp2pFirstAdmin(ctx context.Context) (*store.User, error) {
-	var id int64
-	if err := s.store.Pool.QueryRow(ctx, `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
-		WHERE r.slug = 'administrator' ORDER BY u.id LIMIT 1`).Scan(&id); err != nil {
-		return nil, err
-	}
-	return s.store.UserByID(ctx, id)
 }
 
 // wp2pSetState updates the state (and error) of a run.

@@ -464,6 +464,10 @@ func (s *Server) gooV3ApplyProduct(c *gin.Context, p *gooProduct, b map[string]a
 	if v, ok := b["download_expiry"]; ok {
 		p.DownloadExpiry = int(gooInt(v))
 	}
+	if v, ok := b["stock_status"]; ok && gooStr(v) != "" && gooStockLabels[gooStr(v)] == "" {
+		aerr = gooErr(400, "rest_invalid_param", "Invalid parameter(s): stock_status")
+		return
+	}
 	strs := map[string]*string{"external_url": &p.ProductURL, "button_text": &p.ButtonText, "tax_status": &p.TaxStatus, "tax_class": &p.TaxClass,
 		"stock_status": &p.StockStatus, "backorders": &p.Backorders, "weight": &p.Weight, "purchase_note": &p.PurchaseNote}
 	for k, dst := range strs {

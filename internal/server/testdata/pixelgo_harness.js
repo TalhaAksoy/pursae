@@ -17,7 +17,7 @@ const document = {
   cookie: '', title: 't', referrer: '', readyState: 'complete', documentElement: {},
   getElementById: (id) => id === 'pixelgo-config' ? { textContent: JSON.stringify(cfg) } : null,
   getElementsByTagName: (t) => t === 'iframe' ? frames : [],
-  querySelectorAll: () => [], querySelector: () => null,
+  querySelectorAll: (sel) => sel === 'script#pixelgo-config[type="application/json"]' ? [{ textContent: JSON.stringify(cfg) }] : [], querySelector: () => null,
   addEventListener: (t, f) => { (docL[t] = docL[t] || []).push(f); }, dispatchEvent: () => true,
 };
 const window = { addEventListener: (t, f) => { (winL[t] = winL[t] || []).push(f); }, crypto: require('crypto').webcrypto, console,

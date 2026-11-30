@@ -388,9 +388,21 @@ func (s *Store) NicenameTaken(ctx context.Context, nicename string, excludeID in
 	return taken, err
 }
 
-// LoginOrEmailTaken reports whether a username or e-mail address is already registered.
+// LoginOrEmailTaken reports whether a username or e-mail address is already registered. The two
+// namespaces are kept disjoint: sign-in resolves an identifier with "@" by e-mail first and falls back
+// to the username, so a new username is taken when it is somebody's e-mail and a new e-mail is taken
+// when it is somebody's (e-mail-shaped) username; otherwise one account could capture the other's
+// identifier.
 func (s *Store) LoginOrEmailTaken(ctx context.Context, login, email string) (loginTaken, emailTaken bool, err error) {
-	err = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(login) = lower($1)),
-		EXISTS(SELECT 1 FROM users WHERE lower(email) = lower($2))`, login, email).Scan(&loginTaken, &emailTaken)
+	return s.LoginOrEmailTakenExcept(ctx, login, email, 0)
+}
+
+// LoginOrEmailTakenExcept is LoginOrEmailTaken ignoring the account excludeID (the account being
+// edited, whose own username may equal the e-mail it takes).
+func (s *Store) LoginOrEmailTakenExcept(ctx context.Context, login, email string, excludeID int64) (loginTaken, emailTaken bool, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT
+		$1 <> '' AND EXISTS(SELECT 1 FROM users WHERE id <> $3 AND (lower(login) = lower($1) OR lower(email) = lower($1))),
+		$2 <> '' AND EXISTS(SELECT 1 FROM users WHERE id <> $3 AND (lower(email) = lower($2) OR lower(login) = lower($2)))`,
+		login, email, excludeID).Scan(&loginTaken, &emailTaken)
 	return
 }

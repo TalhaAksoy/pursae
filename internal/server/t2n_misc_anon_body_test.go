@@ -5,8 +5,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -90,5 +92,52 @@ func TestT2NMiscHeartbeatCheckSkipsMultipart(t *testing.T) {
 	c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if !isBackgroundPoll(c) {
 		t.Error("heartbeat.js's URL-encoded body is no longer recognised")
+	}
+}
+
+// The anonymous cap is decided on the route, not on client-supplied metadata: an Authorization header
+// exempts only REST requests (which authenticate it before reading the body), and the add-on upload
+// query only on its own URL.
+func TestAnonBodyExemptNotClientControlled(t *testing.T) {
+	cases := map[string]bool{
+		"/wp-login": false,
+		"/wp-comments-post?goo-ajax=addon_upload": false,
+		"/some-page/?goo-ajax=addon_upload":       false,
+		"/?goo-ajax=addon_upload":                 true,
+		"/xmlrpc.php":                             true,
+		"/wp-json/wp/v2/media":                    true,
+		"/?rest_route=/wp/v2/media":               true,
+		"/wp-jsonx/foo":                           false,
+	}
+	for target, want := range cases {
+		r := httptest.NewRequest(http.MethodPost, target, nil)
+		r.Header.Set("Authorization", "x")
+		if got := anonBodyExempt(r); got != want {
+			t.Errorf("%s with Authorization: exempt=%v, want %v", target, got, want)
+		}
+	}
+	if anonBodyExempt(httptest.NewRequest(http.MethodPost, "/wp-json/wp/v2/media", nil)) {
+		t.Error("REST without credentials is exempt")
+	}
+}
+
+// Multipart spool files of a form parsed on a request copy are removed when the request ends.
+func TestMultipartSpoolFilesRemoved(t *testing.T) {
+	ts, c, _ := testServerBuilderOff(t)
+	installAndLogin(t, ts, c)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	body, ct := t2nMultipart(t, 12<<20, map[string]string{"log": "x", "pwd": "y"})
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/wp-login", body)
+	req.Header.Set("Content-Type", ct)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	time.Sleep(200 * time.Millisecond)
+	files, _ := filepath.Glob(filepath.Join(tmp, "multipart-*"))
+	if len(files) != 0 {
+		t.Fatalf("spool files left behind: %v", files)
 	}
 }

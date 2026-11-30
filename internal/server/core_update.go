@@ -222,8 +222,11 @@ func installCoreArtifact(target, version string, art *coreArtifact, keys []hubKe
 	return nil
 }
 
-// coreUpdate downloads, verifies and installs the release's binary over target.
-func (s *Server) coreUpdate(ctx context.Context, target string) (string, error) {
+// coreUpdate downloads, verifies and installs the release's binary over target. want is the version
+// the caller decided on (the administrator confirmed it, or the automatic update's policy allowed
+// it): when the Manager now announces another release, nothing is installed. "" installs the
+// release this index answer announces (the caller has made no earlier decision).
+func (s *Server) coreUpdate(ctx context.Context, target, want string) (string, error) {
 	base := s.hubBase()
 	if base == "" {
 		return "", errHubOff
@@ -234,6 +237,9 @@ func (s *Server) coreUpdate(ctx context.Context, target string) (string, error) 
 	}
 	if idx.Core == nil || !versionLess(Version, idx.Core.Latest) {
 		return "", errors.New("there is no newer release")
+	}
+	if want != "" && idx.Core.Latest != want {
+		return "", fmt.Errorf("Pursae Manager now announces version %s instead of %s, so nothing was installed; check the Updates screen and try again", idx.Core.Latest, want)
 	}
 	art := idx.Core.artifactFor(runtime.GOOS, runtime.GOARCH)
 	if art == nil {
@@ -319,13 +325,17 @@ func (s *Server) upgradeCore(c *gin.Context) {
 		return
 	}
 	to := idx.Core.Latest
+	if v := strings.TrimSpace(c.PostForm("version")); v != "" && v != to {
+		fail(fmt.Sprintf("Pursae Manager now announces version %s instead of the %s you confirmed, so nothing was changed; check the release and try again", to, v))
+		return
+	}
 	backup, err := corePreUpdateBackup(s, c.Request.Context(), to)
 	if err != nil {
 		slog.Warn("core update not installed: the backup before the update failed", "err", err)
 		fail(fmt.Sprintf("The backup before the update failed, so nothing was changed: %v. Free some disk space or wait until the running backup or restore has finished, then try again.", err))
 		return
 	}
-	version, err := s.coreUpdate(c.Request.Context(), target)
+	version, err := s.coreUpdate(c.Request.Context(), target, to)
 	if err != nil {
 		fail(err.Error())
 		return

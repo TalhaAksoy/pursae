@@ -3,7 +3,9 @@
    The page's configuration is <script id="pf-config" type="application/json"> (forumHead). */
 (function () {
   "use strict";
-  var el = document.getElementById("pf-config");
+  // The last JSON island wins: the server prints it in the footer, after any post content.
+  var els = document.querySelectorAll('script#pf-config[type="application/json"]');
+  var el = els.length ? els[els.length - 1] : null;
   if (!el || !window.fetch) return;
   var cfg;
   try { cfg = JSON.parse(el.textContent || "{}"); } catch (e) { return; }

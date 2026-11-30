@@ -442,6 +442,9 @@ func (h *pluginHost) TransientGet(ctx context.Context, plugin, key string) (json
 }
 
 func (h *pluginHost) TransientSet(ctx context.Context, plugin, key string, value json.RawMessage, ttl time.Duration) error {
+	if err := h.pluginQuotaCheck(ctx, plugin, "t", transientKey(plugin, key), int64(len(value))); err != nil {
+		return err
+	}
 	var expires *time.Time
 	if ttl > 0 {
 		t := time.Now().Add(ttl)
@@ -575,7 +578,7 @@ func (s *Server) servePluginRest(c *gin.Context, route, method string) bool {
 		var text string
 		_ = json.Unmarshal(resp.Body, &text)
 		c.Header("X-Content-Type-Options", "nosniff")
-		if resp.ContentType == "text/html" {
+		if pluginRestSandboxed(resp.ContentType) {
 			c.Header("Content-Security-Policy", "sandbox")
 		}
 		c.Data(resp.Status, resp.ContentType+"; charset=UTF-8", []byte(text))
@@ -583,6 +586,14 @@ func (s *Server) servePluginRest(c *gin.Context, route, method string) bool {
 	}
 	c.Data(resp.Status, "application/json; charset=UTF-8", resp.Body)
 	return true
+}
+
+// pluginRestSandboxed reports whether a plugin REST response of this content type is served with
+// "Content-Security-Policy: sandbox". Every type a browser can render as a document (HTML, and XML
+// or feeds that may be XHTML with script) is sandboxed so that it never runs in the site origin; only
+// plain text and CSV, inert under nosniff, keep the site policy (CSV exports still download).
+func pluginRestSandboxed(ct string) bool {
+	return ct != "text/plain" && ct != "text/csv"
 }
 
 // pluginRestHeaders are the response headers a plugin REST handler may set (besides its own

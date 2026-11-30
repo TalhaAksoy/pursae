@@ -87,7 +87,7 @@ func (s *Server) gocdnEnsureLocal(ctx context.Context, rel string) error {
 	if !s.gocdnTracking() {
 		return os.ErrNotExist
 	}
-	it := s.gocdnItemByPath(ctx, rel)
+	it := s.gocdnLiveItemByPath(ctx, rel) // a pending delete is not fetched back (resurrected)
 	if it == nil {
 		return os.ErrNotExist
 	}

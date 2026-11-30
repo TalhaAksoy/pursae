@@ -71,3 +71,23 @@ func TestReservedSlugsAreRefused(t *testing.T) {
 		t.Errorf("ordinary slug refused: %v", err)
 	}
 }
+
+// A plugin's namespace must be a whole path segment: "va" with "/hijack|.*" does not answer
+// /va-victim/... or any other namespace that starts with the same letters.
+func TestRestRouteNamespaceIsWholeSegment(t *testing.T) {
+	re, err := compileRestRoute("va", "/hijack|.*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := RestRoute{Namespace: "va", Route: "/hijack|.*", re: re}
+	for _, path := range []string{"/va-victim/v1/hook", "/vault/x", "/va"} {
+		if r.match(path) != nil {
+			t.Errorf("route of namespace va matched %q", path)
+		}
+	}
+	for _, path := range []string{"/va/hijack", "/va/anything"} {
+		if r.match(path) == nil {
+			t.Errorf("route of namespace va should match %q", path)
+		}
+	}
+}

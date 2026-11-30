@@ -141,6 +141,20 @@ func TestFlipbookAdminAndRoute(t *testing.T) {
 	}
 	preview()
 
+	// Another author's published post embedding the book does not publish it through the QR route:
+	// the post's author may not edit the book.
+	foreign := wbrPost(t, srv, "post", "Foreign", "publish", writerID)
+	if _, err := srv.store.Pool.Exec(ctx, `UPDATE posts SET content = $2 WHERE id = $1`, foreign.ID, `<p>[pursae_flipbook id=`+strconv.Itoa(adminBook)+`]</p>`); err != nil {
+		t.Fatal(err)
+	}
+	flipbookMisses.Delete(adminBook)
+	if code, _, _ := get(t, http.DefaultClient, bookURL+"/qr.svg"+qrQuery); code != http.StatusNotFound {
+		t.Errorf("another author's post published the book: %d", code)
+	}
+	if b, _ := srv.flipbookGet(adminBook); b.Published {
+		t.Fatal("another author's post marked the book published")
+	}
+
 	// A draft holding the shortcode does not publish the book; a published post does. The page
 	// stays the editors' even then; the QR codes open, for a path of this site only.
 	holder := wbrPost(t, srv, "post", "Catalog", "draft", 1)

@@ -84,7 +84,7 @@ func (api *restAPI) appPasswordUser(c *gin.Context, r *restRequest, action strin
 		restErr(c, http.StatusUnauthorized, code, msg)
 		return nil, false
 	}
-	if cur.ID != u.ID && !cur.Can("edit_users", nil) {
+	if cur.ID != u.ID && (!cur.Can("edit_users", nil) || !api.s.actorAccountMayManageUser(c, cur, u)) {
 		restErr(c, http.StatusForbidden, code, msg)
 		return nil, false
 	}

@@ -1020,7 +1020,7 @@ func (s *Server) forumPostEdit(c *gin.Context, rt forumRoute, u *store.User) {
 	}
 	// The same visibility rule as the edit view: a post in a trashed or spammed topic (or forum)
 	// is gone for its author too.
-	if _, ferr := s.forumByID(ctx, t.ForumID); !forumTopicVisible(u, t, ferr == nil) {
+	if _, ferr := s.forumByID(ctx, t.ForumID); !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		s.forumNotFound(c)
 		return
 	}

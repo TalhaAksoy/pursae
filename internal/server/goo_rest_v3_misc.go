@@ -828,8 +828,12 @@ func (s *Server) gooSaveSetting(ctx context.Context, u *store.User, g *gooSettin
 	default:
 		val = gooStr(v)
 	}
-	if str, ok := val.(string); ok && f.Type == "textarea" {
-		val = gooKsesTextarea(u, str)
+	if str, ok := val.(string); ok {
+		if f.Type == "textarea" {
+			val = gooKsesTextarea(u, str)
+		} else {
+			val = gooCleanText(u, f.Type, str)
+		}
 	}
 	if g.Email != "" {
 		m := s.gooOptMap("email_" + g.Email + "_settings")
@@ -861,7 +865,7 @@ func (s *Server) gooV3SettingPut(c *gin.Context, req *restRequest) {
 		return
 	}
 	b := gooFormBody(c, req)
-	if aerr := s.gooSaveSetting(c.Request.Context(), currentUser(c), g, f, b["value"]); aerr != nil {
+	if aerr := s.gooSaveSetting(c.Request.Context(), gooV3Actor(c), g, f, b["value"]); aerr != nil {
 		gooFail(c, aerr)
 		return
 	}
@@ -882,7 +886,7 @@ func (s *Server) gooV3SettingsBatch(c *gin.Context, req *restRequest) {
 			res = append(res, map[string]any{"id": m["id"], "error": gooErrJSON(gooErr(404, "rest_setting_setting_invalid", "Invalid setting."))})
 			continue
 		}
-		if aerr := s.gooSaveSetting(c.Request.Context(), currentUser(c), g, f, m["value"]); aerr != nil {
+		if aerr := s.gooSaveSetting(c.Request.Context(), gooV3Actor(c), g, f, m["value"]); aerr != nil {
 			res = append(res, map[string]any{"id": m["id"], "error": gooErrJSON(aerr)})
 			continue
 		}
@@ -906,7 +910,7 @@ func (s *Server) gooV3SettingsBatchAll(c *gin.Context, req *restRequest) {
 			res = append(res, map[string]any{"id": m["id"], "error": gooErrJSON(gooErr(404, "rest_setting_setting_invalid", "Invalid setting."))})
 			continue
 		}
-		if aerr := s.gooSaveSetting(c.Request.Context(), currentUser(c), g, f, m["value"]); aerr != nil {
+		if aerr := s.gooSaveSetting(c.Request.Context(), gooV3Actor(c), g, f, m["value"]); aerr != nil {
 			res = append(res, map[string]any{"id": m["id"], "error": gooErrJSON(aerr)})
 			continue
 		}

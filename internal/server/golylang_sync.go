@@ -168,6 +168,13 @@ func (s *Server) golylangSaved(ctx context.Context, p *store.Post) {
 				// Linking moves the other post into this translation group (and under its
 				// synchronization): only for posts the user may edit, as the admin-ajax linking checks.
 				if t, err := s.store.GetPost(ctx, id); err == nil && t.Type == p.Type && s.pllObjLang(ctx, pllPost, id) == lang && u != nil && u.Can("edit_post", t) {
+					// Replacing the current partner of that language unlinks it: the user must be
+					// able to edit that one too, as the admin-ajax unlink requires.
+					if cur := tr[lang]; cur > 0 && cur != id {
+						if old, err := s.store.GetPost(ctx, cur); err == nil && !u.Can("edit_post", old) {
+							continue
+						}
+					}
 					tr[lang] = id
 				}
 			}
@@ -189,6 +196,9 @@ func pllActor(ctx context.Context) *store.User {
 		if r := pllFrom(ctx); r != nil && r.actorSet {
 			return r.actor
 		}
+		if a, ok := ctx.Value(saveActorKey{}).(saveActor); ok {
+			return a.u
+		}
 		return nil
 	}
 	if u := restCurrent(gc); u != nil {
@@ -203,8 +213,21 @@ func pllUserRequest(ctx context.Context) bool {
 	if _, ok := ctx.(*gin.Context); ok {
 		return true
 	}
-	r := pllFrom(ctx)
-	return r != nil && r.actorSet
+	if r := pllFrom(ctx); r != nil && r.actorSet {
+		return true
+	}
+	_, ok := ctx.Value(saveActorKey{}).(saveActor)
+	return ok
+}
+
+// saveActorKey carries the user a save path acts for (acfgoWithEditor) on a context that has no
+// wp-admin pllReq, such as the REST "acf" save: the hooks after the save must know it is a user's.
+type saveActorKey struct{}
+
+type saveActor struct{ u *store.User }
+
+func withSaveActor(ctx context.Context, u *store.User) context.Context {
+	return context.WithValue(ctx, saveActorKey{}, saveActor{u})
 }
 
 func pllIsREST(c *gin.Context) bool {

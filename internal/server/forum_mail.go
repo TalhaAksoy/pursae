@@ -29,7 +29,9 @@ func (s *Server) forumSendVerify(ctx context.Context, u *store.User) error {
 	sum := sha256.Sum256([]byte(key))
 	if err := s.forumSetUserMeta(ctx, u.ID, map[string]any{
 		forumUMetaUnverified: true,
-		forumUMetaVerify:     map[string]any{"hash": hex.EncodeToString(sum[:]), "expires": time.Now().Add(forumVerifyTTL).Unix()},
+		// The key is bound to the address it is mailed to: it proves only that inbox.
+		forumUMetaVerify: map[string]any{"hash": hex.EncodeToString(sum[:]), "expires": time.Now().Add(forumVerifyTTL).Unix(),
+			"email": strings.ToLower(strings.TrimSpace(u.Email))},
 	}); err != nil {
 		return err
 	}
@@ -68,8 +70,10 @@ func forumCheckVerify(u *store.User, key string, now time.Time) bool {
 		return false
 	}
 	want, _ := m["hash"].(string)
+	mailed, _ := m["email"].(string)
 	exp := forumMetaInt64(m, "expires")
-	if want == "" || exp <= 0 || now.Unix() >= exp {
+	// A key mailed to another address (the account's e-mail changed since) proves nothing about this one.
+	if want == "" || exp <= 0 || now.Unix() >= exp || mailed == "" || mailed != strings.ToLower(strings.TrimSpace(u.Email)) {
 		return false
 	}
 	sum := sha256.Sum256([]byte(key))

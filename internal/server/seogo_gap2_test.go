@@ -161,3 +161,33 @@ func TestSEOGoTermSlugRedirectAndListFilters(t *testing.T) {
 		t.Error("the no-focus-keyphrase filter hides a post without a focus keyphrase")
 	}
 }
+
+// A seogo_general grantee reaches the Tools screen but may not import settings: the import rewrites
+// Role Manager grants and the feed HTML too.
+func TestSEOGoImportSettingsNeedsAdministrator(t *testing.T) {
+	ts, c, srv := testServerBuilderOff(t)
+	base := ts.URL
+	installAndLogin(t, ts, c)
+	seogoToggle(t, c, base, "activate")
+	o := srv.seogoOpts().clone()
+	o.Modules["role_manager"] = true
+	o.Roles = map[string][]string{"author": {"seogo_general"}}
+	_ = srv.seogoSave(t.Context(), o)
+	asCreateUser(t, srv, "seoauthor", "author", asStrongPass)
+	ac := asNewClient()
+	if code, _, _ := asLogin(t, ac, base, "/wp-login", "seoauthor", asStrongPass); code != http.StatusFound {
+		t.Fatalf("login: %d", code)
+	}
+	payload := `{"roles":{"author":["seogo_general","seogo_role_manager","seogo_redirections"]},"rss_after":"<script>alert(1)</script>"}`
+	if _, loc := seogoForm(t, ac, base, "tools", url.Values{"action": {"import_settings"}, "settings_json": {payload}}); !strings.Contains(loc, "seogo-error") {
+		t.Errorf("a seogo_general grantee imported settings: %s", loc)
+	}
+	got := srv.seogoOpts()
+	if len(got.Roles["author"]) != 1 || strings.Contains(got.RSSAfter, "script") {
+		t.Fatalf("settings changed: roles %v rss %q", got.Roles, got.RSSAfter)
+	}
+	// The administrator still imports.
+	if _, loc := seogoForm(t, c, base, "tools", url.Values{"action": {"import_settings"}, "settings_json": {`{"separator":"|"}`}}); strings.Contains(loc, "seogo-error") {
+		t.Errorf("administrator import: %s", loc)
+	}
+}

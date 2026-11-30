@@ -165,8 +165,13 @@ func (s *Server) forumRESTTopics(c *gin.Context, r *restRequest) {
 			return
 		}
 		total = n
+		u := currentUser(c)
 		for _, t := range topics {
-			out = append(out, forumRESTTopicJSON(t))
+			j := forumRESTTopicJSON(t)
+			if s.gmemHidesPost(c.Request.Context(), u, t.ID) { // Memberships: listed, but not its text
+				j["content"] = map[string]any{"rendered": "", "protected": true}
+			}
+			out = append(out, j)
 		}
 	}
 	if pages := max(1, (total+per-1)/per); page > pages && total > 0 {
@@ -180,8 +185,8 @@ func (s *Server) forumRESTTopics(c *gin.Context, r *restRequest) {
 // forumRESTPublicTopic is a published, non-spam topic in a published forum; nil otherwise.
 func (s *Server) forumRESTPublicTopic(c *gin.Context, id int64) *forumTopic {
 	t, err := s.forumTopicByID(c, id)
-	if err != nil || t.Status != "publish" || t.Spam {
-		return nil
+	if err != nil || t.Status != "publish" || t.Spam || s.gmemHidesPost(c.Request.Context(), currentUser(c), t.ID) {
+		return nil // Memberships: a restricted topic is not there for a non-member
 	}
 	if _, err := s.forumByID(c, t.ForumID); err != nil {
 		return nil

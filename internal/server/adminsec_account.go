@@ -244,7 +244,8 @@ func (s *Server) asAccountAction(c *gin.Context, u *store.User, d *asAccountData
 				return errNotice("Please enter a valid e-mail address."), ""
 			}
 			// Re-pointing an existing factor is as strong as turning it off: it needs the password.
-			if (f.EmailEnabled || f.TOTPEnabled) && !needPassword() {
+			// Adding one to an account that already has any factor (a passkey counts) is too.
+			if f.any() && !needPassword() {
 				return errNotice("Your current password is incorrect."), ""
 			}
 			ch = &asChallenge{UserID: u.ID, Purpose: "setup_email", Email: addr, IP: clientIP(c)}
@@ -331,6 +332,10 @@ func (s *Server) asAccountAction(c *gin.Context, u *store.User, d *asAccountData
 		if !f.EmailEnabled {
 			return errNotice("Set up e-mailed codes first: they are the fallback when you can't use the app."), ""
 		}
+		// Enrolling or replacing the app adds a durable factor: a session alone must not do it.
+		if !needPassword() {
+			return errNotice("Your current password is incorrect."), ""
+		}
 		secret := newTOTPSecret()
 		f.TOTPPending = s.asSeal(secret)
 		if err := s.asSaveFactors(c, f); err != nil {
@@ -348,10 +353,19 @@ func (s *Server) asAccountAction(c *gin.Context, u *store.User, d *asAccountData
 			s.asTOTPStep(c, u, d, secret)
 			return errNotice("The code is incorrect. Check that the time on your phone is right, then enter the current code."), ""
 		}
+		replaced := f.TOTPEnabled && f.TOTPSecret != ""
 		now := time.Now()
 		f.TOTPEnabled, f.TOTPSecret, f.TOTPPending, f.TOTPLastStep, f.TOTPEnabledAt = true, f.TOTPPending, "", step, &now
 		if err := s.asSaveFactors(c, f); err != nil {
 			return errNotice(err.Error()), ""
+		}
+		if replaced { // remembered devices must pass the new app; the owner learns of the change
+			_, _ = s.store.Pool.Exec(c, `DELETE FROM adminsec_devices WHERE user_id = $1`, u.ID)
+			if to := defaultStr(f.Email, u.Email); to != "" {
+				site := s.settings.String("blogname")
+				s.sendMail(c, mail.Message{To: []string{to}, Subject: "[" + site + "] Your authenticator app was replaced",
+					Body: "Hi " + u.Login + ",\n\nThe authenticator app used for your logins on " + site + " was replaced.\n\nIf you did not do this, contact the site administrator right away.\n"})
+			}
 		}
 		s.asAudit(c, asEvent{Event: "totp_enabled", Severity: "notice", Object: u.Login, Message: "Authenticator app enabled."})
 		if len(f.Backup) == 0 || f.backupLeft() == 0 {
@@ -465,7 +479,7 @@ func (s *Server) adminsecProfileHTML(c *gin.Context, target *store.User, self bo
 		cur = sess.ID
 	}
 	f := s.asFactors(c, target.ID)
-	d := asProfileData{Self: self, CanManage: !self && u.Can("edit_users", nil), TargetID: target.ID, F: f, BackupLeft: f.backupLeft(),
+	d := asProfileData{Self: self, CanManage: !self && u.Can("edit_users", nil) && s.actorMayManageUser(c, u, target), TargetID: target.ID, F: f, BackupLeft: f.backupLeft(),
 		Sessions: s.asSessions(c, target.ID, cur), Devices: len(s.asDevices(c, target.ID)), ForcePassword: s.asForcePassword(c, target),
 		AccountURL: "/wp-admin/admin?page=" + asSlug + "-account", IdleMinutes: s.asLoad().IdleMinutes}
 	d.Enroll = s.asEnrollState(c, target)
@@ -489,7 +503,7 @@ func (s *Server) adminsecProfileAction(c *gin.Context, target *store.User, back 
 	}
 	u := currentUser(c)
 	self := u.ID == target.ID
-	manage := !self && u.Can("edit_users", nil)
+	manage := !self && u.Can("edit_users", nil) && s.actorMayManageUser(c, u, target)
 	back = strings.Replace(back, "updated=1", "adminsec=done", 1)
 	switch {
 	case strings.HasPrefix(act, "revoke-session:"):

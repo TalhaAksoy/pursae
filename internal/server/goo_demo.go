@@ -549,17 +549,25 @@ func (s *Server) gooImportDemo(ctx context.Context, uid int64, slug string, raw 
 			}
 		}
 	}
-	// The demo should be usable at once: the test gateway and cash on delivery are switched on.
-	for _, gw := range []string{"cod", "goo_test"} {
-		st := s.gooOptMap(gw + "_settings")
-		if _, ok := st["enabled"]; !ok {
-			m := map[string]any{}
-			for k, v := range st {
-				m[k] = v
-			}
-			m["enabled"] = "yes"
-			_ = s.gooSetOpts(ctx, map[string]any{gw + "_settings": m})
+	// The demo should be usable at once: cash on delivery is switched on (and switched back off by
+	// Remove Demo Content). The test gateway is never switched on by a content import: it approves
+	// every payment without a provider, so a demo would let any visitor place paid orders for free.
+	if st := s.gooOptMap("cod_settings"); !gooHasKey(st, "enabled") {
+		prevKey := gooOptPrefix + "demo_prev_" + slug
+		prev := map[string]any{}
+		if m, ok := s.settings.Get(prevKey).(map[string]any); ok {
+			maps.Copy(prev, m)
 		}
+		m := map[string]any{}
+		maps.Copy(m, st)
+		if _, ok := prev["cod_settings"]; !ok {
+			prev["cod_settings"] = maps.Clone(m) // restored by Remove Demo Content
+			if err := s.settings.Set(ctx, map[string]any{prevKey: prev}); err != nil {
+				return 0, err
+			}
+		}
+		m["enabled"] = "yes"
+		_ = s.gooSetOpts(ctx, map[string]any{"cod_settings": m})
 	}
 	s.purgeAll(ctx)
 	return count, nil
@@ -582,4 +590,9 @@ func defaultInt(v, def int) int {
 		return v
 	}
 	return def
+}
+
+func gooHasKey(m map[string]any, k string) bool {
+	_, ok := m[k]
+	return ok
 }

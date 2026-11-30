@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"wpgo/internal/store"
+	"wpgo/internal/wp"
 )
 
 // Submissions: WPCF7_Submission — posted data, validation, acceptance, spam checks, file uploads
@@ -908,7 +909,7 @@ func (s *Server) gontactApplyREST(c *gin.Context, r *restRequest, f *gfForm) {
 		f.Locale = v
 	}
 	if v, ok := r.Str(c, "form"); ok {
-		f.Form = v
+		f.Form = gontactKsesForm(restCurrent(c), v)
 	}
 	if v, ok := r.Body["mail"].(map[string]any); ok {
 		f.Mail = gfMailFrom(v)
@@ -991,3 +992,25 @@ var (
 	gfFileDashRe    = regexp.MustCompile(`[\s-]+`)
 	gfBadExtRe      = regexp.MustCompile(`^\.(php|phtml|pht|phar|pl|py|cgi|asp|aspx|js|sh|exe|bat|html?|svg)\d*$`)
 )
+
+// gfTagMarkRe matches a form tag ([text* your-name "x"], [/group]) in a form template.
+var gfTagMarkRe = regexp.MustCompile(`\[[^\[\]<>]*\]`)
+
+// gontactKsesForm filters a form template like post content (wp_filter_post_kses) when its author
+// lacks unfiltered_html: the template is printed as markup on every page that shows the form. The
+// form tags are held out of the pass, because KSES would encode their quotes and break them.
+func gontactKsesForm(u *store.User, form string) string {
+	if !strings.Contains(form, "<") || (u != nil && u.Can("unfiltered_html", nil)) {
+		return form
+	}
+	var tags []string
+	held := gfTagMarkRe.ReplaceAllStringFunc(form, func(t string) string {
+		tags = append(tags, t)
+		return "__gftag_" + strconv.Itoa(len(tags)-1) + "__"
+	})
+	out := wp.KsesPost(held)
+	for i := len(tags) - 1; i >= 0; i-- {
+		out = strings.Replace(out, "__gftag_"+strconv.Itoa(i)+"__", tags[i], 1)
+	}
+	return out
+}

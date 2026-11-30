@@ -816,7 +816,10 @@ func (s *Server) adminsecPasswordOK(c *gin.Context, v loginView, u *store.User, 
 			s.asAudit(c, asEvent{Event: "password_change_forced", Severity: "notice", User: u, Object: u.Login, Message: "The password no longer meets the policy: " + msg})
 		}
 	}
-	if !f.any() || s.asRememberedDevice(c, u) {
+	// A remembered device does not record the factor that earned it, so it cannot stand in for a passkey
+	// the user's role requires: then only the passkey (or a backup code) ends the login.
+	passkeyRequired := f.Passkeys > 0 && strings.Contains(st.required(u), "passkey")
+	if !f.any() || (!passkeyRequired && s.asRememberedDevice(c, u)) {
 		method := "password"
 		if f.any() {
 			method = "password + remembered device"
@@ -888,6 +891,13 @@ func (s *Server) asRenderChallenge(c *gin.Context, v loginView, token string, ch
 func (s *Server) adminsecChallengePost(c *gin.Context, v loginView) {
 	if c.Request.Method != http.MethodPost {
 		c.Redirect(http.StatusFound, s.loginPath())
+		return
+	}
+	// Login CSRF: the second step issues the session, so it refuses another site's form like the
+	// password step does (the challenge token is a bearer value an attacker can hold for their own account).
+	if s.crossSitePost(c) {
+		v.Error = "<strong>Error:</strong> The log in form was sent from another site. Please log in on this page."
+		s.renderAdminTemplate(c, http.StatusForbidden, "admin/login", v)
 		return
 	}
 	token := c.PostForm("adminsec_token")

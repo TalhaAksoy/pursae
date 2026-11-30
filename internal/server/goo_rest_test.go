@@ -938,3 +938,36 @@ func TestGooAPIStoreCheckoutDraftTakesCurrentCart(t *testing.T) {
 	gooAlmost(t, "line totals", lines, 10)
 	gooAlmost(t, "order total", o.Total, 15) // one mug and flat-rate shipping
 }
+
+// A webhook stops delivering once its owner loses manage_woocommerce or is deleted.
+func TestGooWebhookOwnerRevoked(t *testing.T) {
+	gooWebhookAllowPrivate.Store(true)
+	defer gooWebhookAllowPrivate.Store(false)
+	base, c, srv := gooSite(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	got := map[string]int{}
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got[r.Header.Get("X-WC-Webhook-ID")]++
+		mu.Unlock()
+	}))
+	defer hook.Close()
+	manager := asCreateUser(t, srv, "hookmgr", "shop_manager", asStrongPass)
+	demoted := asCreateUser(t, srv, "hookdemoted", "subscriber", asStrongPass)
+	var okID, badID, goneID int64
+	ins := `INSERT INTO goo_webhooks (name, status, topic, delivery_url, secret, user_id) VALUES ('H', 'active', 'order.created', $1, 's', $2) RETURNING id`
+	_ = srv.store.Pool.QueryRow(ctx, ins, hook.URL, manager).Scan(&okID)
+	_ = srv.store.Pool.QueryRow(ctx, ins, hook.URL, demoted).Scan(&badID)
+	_ = srv.store.Pool.QueryRow(ctx, ins, hook.URL, 987654).Scan(&goneID)
+	p := gooMakeSimple(t, srv, "Owner hook product", 3, nil)
+	if o := gooAdminAPI(t, base, c)("POST", "/orders", map[string]any{"billing": gooTestAddress, "line_items": []any{map[string]any{"product_id": p.ID, "quantity": 1}}}); o.Code != 201 {
+		t.Fatalf("create order: %d %s", o.Code, o.Raw)
+	}
+	gooWebhookWG.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if got[itoa64(okID)] != 1 || got[itoa64(badID)] != 0 || got[itoa64(goneID)] != 0 {
+		t.Errorf("deliveries: %v (ok %d, demoted %d, deleted %d)", got, okID, badID, goneID)
+	}
+}

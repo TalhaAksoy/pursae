@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/gif"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"wpgo/internal/gocdn"
 	"wpgo/internal/media"
@@ -155,18 +157,74 @@ func (s *Server) gocdnCacheDir() string {
 	return filepath.Join(filepath.Dir(filepath.Clean(s.cfg.UploadsDir)), "gocdn-cache")
 }
 
+// gocdnVariantHash names the folder of one source image's variants, on disk and in the bucket.
+func gocdnVariantHash(rel string) string {
+	sum := sha256.Sum256([]byte(rel))
+	return hex.EncodeToString(sum[:12])
+}
+
 // gocdnVariantDir is the cache folder of one source image's variants.
 func (s *Server) gocdnVariantDir(rel string) string {
-	sum := sha256.Sum256([]byte(rel))
-	h := hex.EncodeToString(sum[:12])
+	h := gocdnVariantHash(rel)
 	return filepath.Join(s.gocdnCacheDir(), h[:2], h)
 }
 
-// gocdnDropVariants deletes the cached variants of source files that are gone or changed.
+// gocdnVariantBucketPrefix is the bucket folder of one source image's variants (image cache
+// bucket): source-scoped, so a change, make-private or delete of the source can drop them all.
+func gocdnVariantBucketPrefix(rel string) string {
+	h := gocdnVariantHash(rel)
+	return "gocdn-cache/" + h[:2] + "/" + h + "/"
+}
+
+// gocdnDropVariants deletes the cached variants of source files that are gone or changed: the
+// local copies and, with the image cache bucket on, the bucket copies (in the background).
 func (s *Server) gocdnDropVariants(rels []string) {
+	var prefixes []string
 	for _, rel := range rels {
 		if gocdnImageExt[strings.ToLower(path.Ext(rel))] {
 			_ = os.RemoveAll(s.gocdnVariantDir(rel))
+			prefixes = append(prefixes, gocdnVariantBucketPrefix(rel))
+		}
+	}
+	if len(prefixes) == 0 {
+		return
+	}
+	st := s.gocdnLoad()
+	if !st.ImgBucket {
+		return
+	}
+	cl, err := s.gocdnClient(st)
+	if err != nil {
+		return
+	}
+	safeGo("gocdn_img.gocdnDropVariants", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		s.gocdnDropBucketVariants(ctx, cl, prefixes)
+	})
+}
+
+// gocdnDropBucketVariants deletes every object under the given variant folders.
+func (s *Server) gocdnDropBucketVariants(ctx context.Context, cl *gocdn.Client, prefixes []string) {
+	for _, pre := range prefixes {
+		token := ""
+		for {
+			res, err := cl.List(ctx, pre, "", token, 1000)
+			if err != nil {
+				log.Printf("gocdn: drop image variants %s: %v", pre, err)
+				break
+			}
+			for _, o := range res.Objects {
+				if strings.HasPrefix(o.Key, pre) {
+					if err := cl.Delete(ctx, o.Key); err != nil {
+						log.Printf("gocdn: drop image variant %s: %v", o.Key, err)
+					}
+				}
+			}
+			if !res.Truncated || res.NextToken == "" {
+				break
+			}
+			token = res.NextToken
 		}
 	}
 }
@@ -225,7 +283,7 @@ func (s *Server) gocdnImage(w http.ResponseWriter, r *http.Request, st gocdnSett
 			return
 		}
 		version = "l" + strconv.FormatInt(fi.Size(), 10) + "-" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
-	} else if it := s.gocdnItemByPath(r.Context(), rel); it != nil {
+	} else if it := s.gocdnLiveItemByPath(r.Context(), rel); it != nil {
 		version = "r" + strconv.FormatInt(it.ID, 10) + "-" + strconv.FormatInt(it.Size, 10) + "-" + it.Key
 		local = ""
 	} else {
@@ -291,7 +349,7 @@ func (s *Server) gocdnImage(w http.ResponseWriter, r *http.Request, st gocdnSett
 		gocdnImgWrite(w, r, out, data, "disk")
 		return
 	}
-	bucketKey := "gocdn-cache/" + key[:2] + "/" + key + gocdn.Ext(out)
+	bucketKey := gocdnVariantBucketPrefix(rel) + key + gocdn.Ext(out) // under its source: dropped with it
 	var cl *gocdn.Client
 	if st.ImgBucket {
 		if c, err := s.gocdnClient(st); err == nil {
@@ -380,7 +438,7 @@ func (s *Server) gocdnImage(w http.ResponseWriter, r *http.Request, st gocdnSett
 
 // gocdnFetchSource reads an offloaded source image from the bucket.
 func (s *Server) gocdnFetchSource(ctx context.Context, st gocdnSettings, rel string) ([]byte, error) {
-	it := s.gocdnItemByPath(ctx, rel)
+	it := s.gocdnLiveItemByPath(ctx, rel)
 	if it == nil {
 		return nil, os.ErrNotExist
 	}

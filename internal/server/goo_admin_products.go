@@ -445,7 +445,7 @@ func (s *Server) gooStockHTML(ctx context.Context, p *gooProduct) template.HTML 
 	}
 	label := gooStockLabels[st]
 	if label == "" {
-		label = st
+		label = template.HTMLEscapeString(st)
 	}
 	out := `<mark class="` + template.HTMLEscapeString(st) + `">` + label + `</mark>`
 	if s.gooManageStock() && p.ManageStock && p.StockQuantity != nil {

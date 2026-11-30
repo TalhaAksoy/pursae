@@ -153,7 +153,10 @@ func (s *Server) pllStringsSave(c *gin.Context) {
 		return
 	}
 	var saveErr error
-	if c.PostForm("action") == "delete" || c.PostForm("action2") == "delete" {
+	// Deleting and cleaning remove every language's translations of a string (and its registration):
+	// only for users who may translate every language, not a single-language translator.
+	all := pllCanTranslateAll(currentUser(c))
+	if all && (c.PostForm("action") == "delete" || c.PostForm("action2") == "delete") {
 		saveErr = pllLog("deleting strings", s.pllDeleteStrings(ctx, c.PostFormArray("strings[]"))) // golylang_strtable.go
 	}
 	for i := 0; ; i++ {
@@ -171,7 +174,7 @@ func (s *Server) pllStringsSave(c *gin.Context) {
 			}
 		}
 	}
-	if c.PostForm("clean") == "1" {
+	if all && c.PostForm("clean") == "1" {
 		if err := pllLog("cleaning strings", s.pllCleanStrings(ctx)); err != nil && saveErr == nil { // golylang_strtable.go
 			saveErr = err
 		}

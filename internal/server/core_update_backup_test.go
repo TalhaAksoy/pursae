@@ -64,6 +64,18 @@ func TestCoreManualUpdateBacksUpFirst(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	// The form confirmed another version than the Manager now announces: nothing is installed.
+	_, _, loc = post(t, c, base+"/wp-admin/update-core?action=do-core-upgrade", url.Values{"_wpnonce": {nonce}, "version": {"9.9.8"}})
+	if !strings.Contains(loc, "error=") || !strings.Contains(loc, url.QueryEscape("instead of the 9.9.8 you confirmed")) {
+		t.Fatalf("installed a release other than the confirmed one: %s", loc)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "old binary" {
+		t.Fatal("updated to a release other than the confirmed one")
+	}
+	for i := 0; i < 100 && coreBusy.Load(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+
 	// The real backup: taken, then the update goes ahead.
 	var name string
 	corePreUpdateBackup = func(s *Server, ctx context.Context, to string) (string, error) {
@@ -71,7 +83,7 @@ func TestCoreManualUpdateBacksUpFirst(t *testing.T) {
 		name = n
 		return n, err
 	}
-	code, body, _ := post(t, c, base+"/wp-admin/update-core?action=do-core-upgrade", url.Values{"_wpnonce": {nonce}})
+	code, body, _ := post(t, c, base+"/wp-admin/update-core?action=do-core-upgrade", url.Values{"_wpnonce": {nonce}, "version": {"9.9.9"}})
 	if code != http.StatusOK || !strings.Contains(body, "Updated to Pursae 9.9.9, restarting") {
 		t.Fatalf("core update: %d %s", code, body)
 	}

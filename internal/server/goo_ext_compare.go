@@ -261,9 +261,13 @@ func gooCmpFooter(s *Server, c *gin.Context) template.HTML {
 
 // gooCmpRoute handles /?goo-ajax=compare_toggle (JSON) and the no-JS form (goo_module=compare).
 func gooCmpRoute(s *Server, c *gin.Context, path string) bool {
+	// The module check comes first: reading goo_module parses the body of every store POST.
+	if !s.gooExtOn(gooCmpKey) {
+		return false
+	}
 	ajax := c.Query("goo-ajax") == "compare_toggle"
-	form := c.Request.Method == http.MethodPost && c.PostForm("goo_module") == gooCmpKey
-	if (!ajax && !form) || !s.gooExtOn(gooCmpKey) {
+	form := !ajax && c.Request.Method == http.MethodPost && gooAjaxAction(c) == "" && c.PostForm("goo_module") == gooCmpKey
+	if !ajax && !form {
 		return false
 	}
 	pid, _ := strconv.ParseInt(defaultStr(c.PostForm("product_id"), c.Query("product_id")), 10, 64)

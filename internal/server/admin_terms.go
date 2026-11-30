@@ -284,7 +284,7 @@ func termNotices(c *gin.Context, lab taxLabels) []notice {
 	if msg == "" {
 		return nil
 	}
-	return []notice{{Type: "success", Message: template.HTML(msg), Dismissible: true}}
+	return []notice{{Type: "success", Message: template.HTML(template.HTMLEscapeString(msg)), Dismissible: true}}
 }
 
 // termsAction handles the Add New form and the bulk delete on edit-tags.php.
@@ -395,7 +395,7 @@ func (s *Server) termEdit(c *gin.Context) {
 	d.PluginFields = s.golylangTermFields(c, t)
 	var notices []notice
 	if c.Query("message") == "3" {
-		notices = append(notices, notice{Type: "success", Message: template.HTML(lab.Singular + " updated."), Dismissible: true})
+		notices = append(notices, notice{Type: "success", Message: template.HTML(template.HTMLEscapeString(lab.Singular + " updated.")), Dismissible: true})
 	}
 	s.seogoTermBox(c, t) // Pursae SEO term fields
 	s.adminPage(c, "term?taxonomy="+lab.Tax, "Edit "+lab.Singular, "term-php taxonomy-"+lab.Tax, "admin/term-edit", d, notices...)

@@ -614,7 +614,7 @@ func (s *Server) gooReadFields(c *gin.Context, fields []gooField, nameOf func(st
 			if _, ok := c.GetPostForm(name); !ok {
 				continue
 			}
-			out[f.ID] = strings.TrimSpace(c.PostForm(name))
+			out[f.ID] = gooCleanText(currentUser(c), f.Type, strings.TrimSpace(c.PostForm(name)))
 		}
 	}
 	return out
@@ -662,6 +662,16 @@ func gooMapValue(m map[string]any) func(gooField) any {
 // gooKsesTextarea is WC_Admin_Settings' wp_kses_post() for a textarea setting: the store prints
 // these messages unescaped on public pages, so markup from a user without unfiltered_html (a shop
 // manager) is filtered like post content. Plain text is kept byte for byte.
+// gooCleanText is wc_clean() for a one-line setting (separators, labels, placeholders): a store
+// option printed into pages as part of the store's markup must not carry tags from someone without
+// unfiltered_html. Passwords are kept as typed.
+func gooCleanText(u *store.User, typ, v string) string {
+	if typ == "password" || !strings.ContainsAny(v, "<>") || (u != nil && u.Can("unfiltered_html", nil)) {
+		return v
+	}
+	return strings.NewReplacer("<", "", ">", "").Replace(wp.StripTags(v))
+}
+
 func gooKsesTextarea(u *store.User, v string) string {
 	if !strings.Contains(v, "<") || u.Can("unfiltered_html", nil) {
 		return v

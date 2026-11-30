@@ -314,6 +314,9 @@ func (s *Server) gooikeDecode() gooikeSettings {
 // gooikeSanitize keeps the settings consistent: the built-in categories exist, values are in range.
 func gooikeSanitize(st gooikeSettings) gooikeSettings {
 	d := gooikeDefaults()
+	// The policy links are printed as the banner's hrefs: http(s) or site-relative only, whichever
+	// path saved them (settings screen, REST option group, import).
+	st.PrivacyURL, st.CookiePolicyURL, st.NoticeURL = gooikeURL(st.PrivacyURL), gooikeURL(st.CookiePolicyURL), gooikeURL(st.NoticeURL)
 	have := map[string]bool{}
 	var cats []gooikeCategory
 	for _, c := range st.Categories {

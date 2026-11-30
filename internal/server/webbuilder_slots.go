@@ -437,7 +437,9 @@ func (r *wbSlotResolver) HTML(slot webbuilder.SlotName, a webbuilder.SlotArgs) (
 		if a.Raw && wbRawContent(p) && !e.memberHidden(p) {
 			// A design's own markup imported as the post's content (a code binding): printed as
 			// stored, as the design wrote it (the_content would texturize quotes and add <p>).
-			return p.Content, strings.TrimSpace(p.Content) != ""
+			// Members-only shortcodes are still resolved for the viewer: raw changes formatting only.
+			out := e.s.gmemNestedShortcodes(e.ctx, e.u, p.Content)
+			return out, strings.TrimSpace(out) != ""
 		}
 		out := sp.contentOf(e)
 		return out, strings.TrimSpace(out) != ""
@@ -453,6 +455,10 @@ func (r *wbSlotResolver) HTML(slot webbuilder.SlotName, a webbuilder.SlotArgs) (
 		}
 		return wp.KsesPost(v), true
 	case webbuilder.SlotPostExcerpt:
+		if msg, hidden := e.s.gmemListingExcerpt(e.ctx, e.u, p.ID); hidden {
+			out := strings.TrimSpace(wp.StripTags(msg)) // Memberships: the restriction message, as plain text
+			return out, out != ""
+		}
 		out := wbExcerpt(p, a.Words)
 		return e.s.pllUC(e.ctx, out, 0), out != "" // Multi Language user content
 	case webbuilder.SlotPostTerms:

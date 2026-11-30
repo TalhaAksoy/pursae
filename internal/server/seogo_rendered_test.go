@@ -201,7 +201,7 @@ func TestSEOGoAnalyzesRenderedPage(t *testing.T) {
 	seogoSetMeta(pp.Meta, "focus", "plain posts")
 	srv.seogoStoreScores(ctx, pp)
 	sc := &seogoCtx{s: srv, ctx: ctx, lb: srv.links(ctx), Kind: srv.seogoQueryForPost(ctx, pp).Kind, Post: pp}
-	in := srv.seogoAnalysisInputFor(ctx, sc)
+	in := srv.seogoAnalysisInputFor(ctx, sc, nil)
 	in.Content, in.TOC = pp.Content, false
 	if want, got := seogoAnalyzeSEO(in).Score, seogoMeta(pp.Meta, "seo_score"); got != strconv.Itoa(want) {
 		t.Errorf("post seo_score %s, stored content scores %d", got, want)

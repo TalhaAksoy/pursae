@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"wpgo/internal/cache"
 	"wpgo/internal/store"
 )
 
@@ -258,6 +259,7 @@ func (s *Server) sitemapIndex(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
+	sitemapCacheTags(c)
 	ctx := c.Request.Context()
 	lb := s.links(ctx)
 	var sb strings.Builder
@@ -323,6 +325,7 @@ func (s *Server) sitemapPart(c *gin.Context, name string) {
 		c.Status(http.StatusNotFound)
 		return
 	}
+	sitemapCacheTags(c)
 	ctx := c.Request.Context()
 	provider, subtype, page, ok := parseSitemapName(name)
 	if ok {
@@ -353,3 +356,9 @@ func (s *Server) sitemapPart(c *gin.Context, name string) {
 	sb.WriteString("</urlset>\n")
 	c.Data(http.StatusOK, "application/xml; charset=UTF-8", []byte(sb.String()))
 }
+
+// sitemapCacheTag marks every cached sitemap (core and Pursae SEO): purgePost and purgeTerm purge it,
+// so a post made private, protected or drafted (or a term changed) leaves the stored sitemaps.
+const sitemapCacheTag = "sitemap"
+
+func sitemapCacheTags(c *gin.Context) { c.Header(cache.HeaderTags, sitemapCacheTag) }

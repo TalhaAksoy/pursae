@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -24,6 +25,8 @@ import (
 	"time"
 
 	"wpgo/internal/auth"
+
+	"wpgo/internal/store"
 )
 
 // wp2pTestEntry is one file of a test package.
@@ -1031,5 +1034,123 @@ func TestWP2PChunkLeaseAndExpiry(t *testing.T) {
 	_ = srv.store.Pool.QueryRow(ctx, `SELECT extract(epoch FROM expires_at - now()) FROM wp2p_migrations WHERE id = $1`, id).Scan(&expiresIn)
 	if expiresIn > 3700 {
 		t.Errorf("the expiry went past the upload's limit: %.0fs", expiresIn)
+	}
+}
+
+// wp2pRawTarHeader is one 512-byte ustar header block with the given type flag.
+func wp2pRawTarHeader(name string, size int64, flag byte) []byte {
+	b := make([]byte, 512)
+	copy(b[0:], name)
+	copy(b[100:], "0000600\x00")
+	copy(b[108:], "0000000\x00")
+	copy(b[116:], "0000000\x00")
+	copy(b[124:], fmt.Sprintf("%011o\x00", size))
+	copy(b[136:], "00000000000\x00")
+	b[156] = flag
+	copy(b[257:], "ustar\x0000")
+	copy(b[148:], "        ")
+	sum := 0
+	for _, c := range b {
+		sum += int(c)
+	}
+	copy(b[148:], fmt.Sprintf("%06o\x00 ", sum))
+	return b
+}
+
+func wp2pPad(b []byte) []byte {
+	if r := len(b) % 512; r != 0 {
+		b = append(b, make([]byte, 512-r)...)
+	}
+	return b
+}
+
+// A GNU sparse PAX entry declares a large logical size while carrying a few bytes: it is refused
+// instead of being expanded onto the disk.
+func TestWP2PExtractRefusesSparse(t *testing.T) {
+	key := wp2pTokenKey("pmt_sparse")
+	rec := func(k, v string) string {
+		line := " " + k + "=" + v + "\n"
+		n := len(line)
+		for len(fmt.Sprint(n+len(fmt.Sprint(n)))) != len(fmt.Sprint(n)) {
+			n++
+		}
+		n += len(fmt.Sprint(n))
+		return fmt.Sprint(n) + line
+	}
+	pax := rec("GNU.sparse.major", "1") + rec("GNU.sparse.minor", "0") + rec("GNU.sparse.name", "media/7") + rec("GNU.sparse.realsize", "67108864")
+	var raw []byte
+	man := []byte(`{"format":1,"home_url":"https://old.example/"}`)
+	raw = append(raw, wp2pRawTarHeader("manifest.json", int64(len(man)), '0')...)
+	raw = append(raw, wp2pPad(append([]byte{}, man...))...)
+	raw = append(raw, wp2pRawTarHeader("PaxHeaders/7", int64(len(pax)), 'x')...)
+	raw = append(raw, wp2pPad([]byte(pax))...)
+	data := wp2pPad([]byte("1\n67108863\n1\n"))
+	data = append(data, wp2pPad([]byte("x"))...)
+	raw = append(raw, wp2pRawTarHeader("media/7", int64(len(data)), '0')...)
+	raw = append(raw, data...)
+	raw = append(raw, make([]byte, 1024)...)
+
+	var out bytes.Buffer
+	w, err := newWP2PWriter(&out, key, [16]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "p.wp2p")
+	if err := os.WriteFile(path, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = wp2pExtract(path, key, filepath.Join(dir, "work"))
+	if fi, serr := os.Stat(filepath.Join(dir, "work", "media", "7")); serr == nil && fi.Size() > 1<<20 {
+		t.Fatalf("sparse entry expanded to %d bytes", fi.Size())
+	}
+	if err == nil || !strings.Contains(err.Error(), "sparse") {
+		t.Fatalf("sparse package accepted: %v", err)
+	}
+}
+
+// A migration token stops working once its issuer is no longer an administrator, and an import
+// opened by them does not run with another administrator's authority.
+func TestWP2PTokenFollowsIssuerAuthority(t *testing.T) {
+	ts, c, srv := testServerBuilderOff(t)
+	installUsersSite(t, c, ts.URL)
+	ctx := context.Background()
+	uid, err := srv.store.CreateUser(ctx, store.NewUser{Login: "admin2", Email: "admin2@example.test", PasswordHash: "x", Role: "administrator"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin2, err := srv.store.UserByID(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, id, _, err := srv.wp2pNewToken(ctx, admin2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() int {
+		req, _ := http.NewRequest("POST", ts.URL+"/wp-json/pursae/v1/migrate/start", strings.NewReader(`{"size":10,"sha256":"`+strings.Repeat("0", 64)+`"}`))
+		req.Header.Set(wp2pTokenHeader, token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if err := srv.store.SetUserRoles(ctx, uid, "editor", nil); err != nil {
+		t.Fatal(err)
+	}
+	if code := start(); code != http.StatusForbidden {
+		t.Fatalf("token of a demoted administrator: %d", code)
+	}
+	if _, err := srv.wp2pLoadRun(ctx, id); err == nil || !strings.Contains(err.Error(), "can no longer import") {
+		t.Fatal("an import of a demoted administrator would run")
 	}
 }

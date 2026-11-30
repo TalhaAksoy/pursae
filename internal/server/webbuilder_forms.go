@@ -244,7 +244,7 @@ func (s *Server) wbFormTarget(c *gin.Context, r *restRequest) (*store.Post, webb
 		restErr(c, http.StatusNotFound, webbuilder.ErrNotBuilder, "Pursae Web Builder is not enabled for this post type.")
 		return nil, webbuilder.FormSchema{}, false
 	}
-	if p.Status != "publish" || s.passwordRequired(c, p) {
+	if p.Status != "publish" || s.passwordRequired(c, p) || s.gmemRestrictsPost(c, p.ID) { // Memberships hides the page
 		return notFound()
 	}
 	row, err := s.store.WebBuilder().Doc(c, p.ID)

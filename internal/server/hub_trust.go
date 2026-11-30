@@ -53,6 +53,27 @@ var rootKeysBuiltin = []string{
 	"LxoPRqTiJfpXB0fc+peWabyDCWO/NzATjpk7pSe1IdY=",
 }
 
+// hubKeysRevoked are Manager signing keys (base64 Ed25519 public keys) this build never trusts again,
+// endorsed or not, whatever the index says. An endorsement carries no expiry, so a key rotated out
+// after a compromise is added here in the next release: the Manager's index (the channel the pinned
+// root exists to distrust) cannot bring it back by listing it again. Keys are matched by their public
+// half, not by the id, which the index chooses.
+var hubKeysRevoked = []string{}
+
+// hubKeyRevoked reports whether k's public key is on this build's revocation list.
+func hubKeyRevoked(k hubKey) bool {
+	pub, err := plugins.ParsePublicKey(k.Public)
+	if err != nil {
+		return true
+	}
+	for _, r := range hubKeysRevoked {
+		if rp, err := plugins.ParsePublicKey(r); err == nil && rp.Equal(pub) {
+			return true
+		}
+	}
+	return false
+}
+
 // rootKeysLinked is set at link time (-ldflags -X), comma-separated base64 keys.
 var rootKeysLinked = ""
 
@@ -88,7 +109,7 @@ func trustHubKeysEnv() bool { return trustHubKeysForce || devTrustHubKeys() }
 // endorsed reports whether a root key endorsed k.
 func (k hubKey) endorsed(roots []ed25519.PublicKey) bool {
 	pub, err := plugins.ParsePublicKey(k.Public)
-	if err != nil {
+	if err != nil || hubKeyRevoked(k) {
 		return false
 	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(k.Endorsement))
@@ -119,7 +140,13 @@ func coreTrustCheck() error {
 // devhub PURSAE_TRUST_HUB_KEYS opt-in, the endorsed ones when a root key is pinned, otherwise none.
 func coreReleaseKeys(keys []hubKey) ([]hubKey, error) {
 	if trustHubKeysEnv() {
-		return keys, nil
+		var out []hubKey
+		for _, k := range keys {
+			if !hubKeyRevoked(k) {
+				out = append(out, k)
+			}
+		}
+		return out, nil
 	}
 	if roots := rootKeys(); len(roots) > 0 {
 		var out []hubKey
@@ -142,7 +169,7 @@ func pluginHubKeys(keys []hubKey) []ed25519.PublicKey {
 	check := len(roots) > 0 && !trustHubKeysEnv()
 	var out []ed25519.PublicKey
 	for _, k := range keys {
-		if check && !k.endorsed(roots) {
+		if hubKeyRevoked(k) || (check && !k.endorsed(roots)) {
 			continue
 		}
 		if pub, err := plugins.ParsePublicKey(k.Public); err == nil {

@@ -1010,7 +1010,7 @@ func (api *restAPI) saveUser(c *gin.Context, r *restRequest, u *store.User) {
 		restErr(c, http.StatusUnauthorized, "rest_cannot_edit", "Sorry, you are not allowed to edit this user.")
 		return
 	}
-	if cur.ID != u.ID && !cur.Can("edit_users", nil) {
+	if cur.ID != u.ID && (!cur.Can("edit_users", nil) || !s.actorAccountMayManageUser(c, cur, u)) {
 		restErr(c, http.StatusForbidden, "rest_cannot_edit", "Sorry, you are not allowed to edit this user.")
 		return
 	}
@@ -1033,7 +1033,7 @@ func (api *restAPI) saveUser(c *gin.Context, r *restRequest, u *store.User) {
 			return
 		}
 		if !strings.EqualFold(v, u.Email) {
-			if _, taken, _ := s.store.LoginOrEmailTaken(c, "", v); taken {
+			if _, taken, _ := s.store.LoginOrEmailTakenExcept(c, "", v, u.ID); taken {
 				restErr(c, http.StatusBadRequest, "rest_user_invalid_email", "Invalid email address.")
 				return
 			}
@@ -1275,7 +1275,7 @@ func (api *restAPI) deleteUser(c *gin.Context, r *restRequest) {
 func (api *restAPI) removeUser(c *gin.Context, r *restRequest, u *store.User) {
 	s := api.s
 	cur := restCurrent(c)
-	if cur == nil || !cur.Can("delete_users", nil) {
+	if cur == nil || !cur.Can("delete_users", nil) || !s.actorAccountMayManageUser(c, cur, u) {
 		userForbidden(c, "rest_user_cannot_delete", "Sorry, you are not allowed to delete this user.")
 		return
 	}

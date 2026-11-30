@@ -152,12 +152,33 @@ type xliffDoc struct {
 	Files   []xliffFile `xml:"file"`
 }
 
+// xliffMaxDepth and xliffMaxUnits bound the shape of an imported file: nested groups deeper than
+// any exporter writes are ignored, and at most xliffMaxUnits units are read.
+const (
+	xliffMaxDepth = 16
+	xliffMaxUnits = 100000
+)
+
+// all flattens the group's units in one pass (each unit is copied once, whatever its depth).
 func (g *xliffGroup) all() []xliffUnit {
-	out := append([]xliffUnit(nil), g.Units...)
-	for i := range g.Groups {
-		out = append(out, g.Groups[i].all()...)
-	}
+	var out []xliffUnit
+	g.collect(&out, 0)
 	return out
+}
+
+func (g *xliffGroup) collect(out *[]xliffUnit, depth int) {
+	if depth > xliffMaxDepth {
+		return
+	}
+	for _, u := range g.Units {
+		if len(*out) >= xliffMaxUnits {
+			return
+		}
+		*out = append(*out, u)
+	}
+	for i := range g.Groups {
+		g.Groups[i].collect(out, depth+1)
+	}
 }
 
 // parseXLIFF reads an XLIFF 1.x document.

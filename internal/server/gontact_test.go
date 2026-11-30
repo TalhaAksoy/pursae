@@ -11,10 +11,12 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"wpgo/internal/caps"
 	"wpgo/internal/mail"
 	"wpgo/internal/store"
 )
@@ -512,5 +514,44 @@ func TestGontactAdditionalHeadersStayOneLine(t *testing.T) {
 	}
 	if msg.ReplyTo != "<v@example.com>" && msg.ReplyTo != "v@example.com" {
 		t.Errorf("Reply-To = %q", msg.ReplyTo)
+	}
+}
+
+// The form template is markup printed on public pages: someone without unfiltered_html has it
+// filtered like post content, with the form tags (quotes included) kept intact; an administrator
+// keeps raw HTML.
+func TestGontactTemplateKsesWithoutUnfilteredHTML(t *testing.T) {
+	base, _, srv := gontactSetup(t, true)
+	ctx := context.Background()
+	id := asCreateUser(t, srv, "formed", "editor", asStrongPass)
+	if err := srv.store.SetUserCapExceptions(ctx, id, map[string]string{"unfiltered_html": "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	ed := asNewClient()
+	if code, _, _ := asLogin(t, ed, base, "/wp-login", "formed", asStrongPass); code != http.StatusFound {
+		t.Fatalf("login: %d", code)
+	}
+	_, body, _ := get(t, ed, base+"/wp-admin/admin?page=wpcf7-new")
+	form := "<p>Hi</p><script>alert(1)</script><img src=x onerror=alert(2)>\n[text* your-name placeholder \"Your name\"]\n[submit \"Send\"]"
+	code, _, loc := post(t, ed, base+"/wp-admin/admin?page=wpcf7-new", url.Values{"_wpnonce": {formNonce(t, body)}, "action": {"save"},
+		"post_ID": {"-1"}, "post_title": {"Filtered"}, "wpcf7-form": {form}, "wpcf7-mail[recipient]": {"a@example.org"}})
+	if code != http.StatusFound || !strings.Contains(loc, "message=created") {
+		t.Fatalf("create form: %d %s", code, loc)
+	}
+	fid, _ := strconv.ParseInt(regexp.MustCompile(`post=(\d+)`).FindStringSubmatch(loc)[1], 10, 64)
+	f, err := srv.gontactForm(ctx, fid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.Form, "<script") || strings.Contains(f.Form, "onerror") || !strings.Contains(f.Form, "<p>Hi</p>") ||
+		!strings.Contains(f.Form, `[text* your-name placeholder "Your name"]`) || !strings.Contains(f.Form, `[submit "Send"]`) {
+		t.Fatalf("stored: %q", f.Form)
+	}
+	if strings.Contains(gontactKsesForm(nil, `[x <script>alert(1)</script>]`), "<script") {
+		t.Fatal("markup inside brackets kept")
+	}
+	admin := &store.User{ID: 1, Caps: caps.Grants{"unfiltered_html": true}}
+	if raw := "<script>ok()</script>[submit \"Send\"]"; gontactKsesForm(admin, raw) != raw {
+		t.Fatal("administrator's markup changed")
 	}
 }

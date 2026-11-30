@@ -104,19 +104,30 @@ func requestBodyLimit(r *http.Request) int64 {
 var anonMaxBody int64 = 32 << 20
 
 // anonBodyExempt lists the anonymous routes that bound the body themselves by their own settings
-// (contact form file fields, product add-on uploads) or carry credentials in it (XML-RPC).
+// (contact form file fields, product add-on uploads) or carry credentials in it (XML-RPC), and the
+// REST API when the request carries an Authorization header: REST authenticates it before reading
+// the body. Elsewhere an Authorization header is no credential, so it exempts nothing.
 func anonBodyExempt(r *http.Request) bool {
 	p := strings.TrimSuffix(r.URL.Path, ".php")
 	if p == "/xmlrpc" {
 		return true
 	}
 	q := r.URL.Query()
-	if q.Get("goo-ajax") == "addon_upload" {
-		return true
+	if q.Get("goo-ajax") == "addon_upload" && (p == "/" || p == "/index") {
+		return true // the upload URL (paoFrontRoute); the store bounds it by its own limit (gooAcceptsPost)
 	}
-	route := strings.TrimPrefix(p, "/wp-json")
-	if route == p {
+	var route string
+	switch {
+	case strings.HasPrefix(p, "/wp-json/"):
+		route = strings.TrimPrefix(p, "/wp-json")
+	case p == "/" || p == "/index":
 		route = q.Get("rest_route")
+	}
+	if route == "" {
+		return false
+	}
+	if r.Header.Get("Authorization") != "" {
+		return true
 	}
 	return strings.HasPrefix(route, "/contact-form-7/v1/contact-forms/") && strings.HasSuffix(route, "/feedback")
 }
@@ -124,7 +135,7 @@ func anonBodyExempt(r *http.Request) bool {
 // anonBoundBody applies anonMaxBody to an anonymous request; false when it answered 413.
 func anonBoundBody(c *gin.Context) bool {
 	r := c.Request
-	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 || r.Header.Get("Authorization") != "" || anonBodyExempt(r) {
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 || anonBodyExempt(r) {
 		return true
 	}
 	if r.ContentLength > anonMaxBody {
@@ -279,11 +290,12 @@ func accessLog() gin.HandlerFunc {
 // (Search Console, Google sign-in, SMTP) carry code and state; headless previews use
 // previewToken; privacy requests use confirm_key; the admin e-mail change uses adminhash; the Web
 // Builder live frame uses wb-live-frame; WordPress nonces ride as _wpnonce, _ajax_nonce,
-// _wcsnonce, nonce and preview_nonce. The access log must not keep them.
+// _wcsnonce, nonce and preview_nonce; the hosted-payment bridge and the forum's confirmation link
+// carry the order or confirmation key as k. The access log must not keep them.
 func sensitiveQuery(k string) bool {
 	switch strings.ToLower(k) {
 	case "consumer_secret", "password", "passwd", "pass", "secret", "token",
-		"access_token", "refresh_token", "key",
+		"access_token", "refresh_token", "key", "k",
 		"code", "state", "previewtoken", "preview_token", "confirm_key", "adminhash",
 		"wb-live-frame", "_wpnonce", "_ajax_nonce", "_wcsnonce", "nonce", "preview_nonce":
 		return true
@@ -295,9 +307,18 @@ func sensitiveQuery(k string) bool {
 // query is scanned pair by pair (split on & and ;) rather than parsed, so a malformed query that
 // url.ParseQuery rejects is still redacted, and the other parameters keep their order and
 // encoding. A URI with none of those parameters is returned unchanged.
+//
+// A query key without a value (the maintenance direct-access link, home/?<secret>) is a capability
+// itself and is replaced whole, and the token segment of a path that carries one (the Pixel product
+// feed, /pixelgo-feed/<token>) is redacted too.
 func redactRequestURI(u *url.URL) string {
 	if u == nil {
 		return ""
+	}
+	if p, ok := redactPathToken(u); ok {
+		clone := *u
+		clone.Path, clone.RawPath = p, ""
+		u = &clone
 	}
 	if u.RawQuery == "" {
 		return u.RequestURI()
@@ -315,6 +336,9 @@ func redactRequestURI(u *url.URL) string {
 		if k, v, ok := strings.Cut(pair, "="); ok && v != "redacted" && sensitiveQuery(lenientUnescape(k)) {
 			pair = k + "=redacted"
 			changed = true
+		} else if !ok && pair != "" && pair != "redacted" {
+			pair = "redacted"
+			changed = true
 		}
 		b.WriteString(pair)
 		b.WriteString(sep)
@@ -325,6 +349,24 @@ func redactRequestURI(u *url.URL) string {
 	clone := *u
 	clone.RawQuery = b.String()
 	return clone.RequestURI()
+}
+
+// sensitivePathPrefixes are paths whose next segment is a bearer token.
+var sensitivePathPrefixes = []string{"/pixelgo-feed/"}
+
+// redactPathToken returns u's path with the token segment after a sensitivePathPrefixes entry
+// replaced by "redacted", and whether it changed anything.
+func redactPathToken(u *url.URL) (string, bool) {
+	for _, pre := range sensitivePathPrefixes {
+		if rest, ok := strings.CutPrefix(u.Path, pre); ok && rest != "" && rest != "redacted" {
+			tail := ""
+			if i := strings.IndexByte(rest, '/'); i >= 0 {
+				tail = rest[i:]
+			}
+			return pre + "redacted" + tail, true
+		}
+	}
+	return "", false
 }
 
 // lenientUnescape decodes a query key like url.QueryUnescape but never fails: '+' is a space, a

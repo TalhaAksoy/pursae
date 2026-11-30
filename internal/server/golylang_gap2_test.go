@@ -276,3 +276,28 @@ func TestPllXLIFFRoundTrip(t *testing.T) {
 		t.Fatalf("imported translation: %d %+v %v", de, p, err)
 	}
 }
+
+// Flattening an XLIFF body copies each unit once and stops at the depth and unit bounds, whatever
+// the nesting of the uploaded file.
+func TestXLIFFFlattenBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<xliff version="1.2"><file original="post-1" target-language="fr"><body>`)
+	for i := 0; i < 2000; i++ {
+		b.WriteString(`<group><trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+	}
+	for i := 0; i < 2000; i++ {
+		b.WriteString(`</group>`)
+	}
+	b.WriteString(`</body></file></xliff>`)
+	doc, err := parseXLIFF(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(doc.Files[0].Body.all()); n != xliffMaxDepth {
+		t.Fatalf("units read from 2000 nested groups: %d, want %d", n, xliffMaxDepth)
+	}
+	g := xliffGroup{Units: make([]xliffUnit, xliffMaxUnits+10)}
+	if n := len(g.all()); n != xliffMaxUnits {
+		t.Fatalf("units: %d", n)
+	}
+}

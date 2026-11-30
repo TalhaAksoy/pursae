@@ -556,6 +556,7 @@ func (s *Server) seogoSitemapIndex(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
+	sitemapCacheTags(c)
 	ctx := c.Request.Context()
 	lb := s.links(ctx)
 	o := s.seogoOpts()
@@ -590,6 +591,7 @@ func (s *Server) seogoSitemap(c *gin.Context, path string) bool {
 	if !s.settings.Bool("blog_public") {
 		return false
 	}
+	sitemapCacheTags(c)
 	ctx := c.Request.Context()
 	o := s.seogoOpts()
 	typ, page := strings.TrimSuffix(path, "-sitemap.xml"), 1
@@ -649,6 +651,7 @@ func (s *Server) seogoPostLocale(ctx context.Context, p *store.Post) string {
 }
 
 func (s *Server) seogoNewsSitemap(c *gin.Context) {
+	sitemapCacheTags(c)
 	reqCtx := c.Request.Context()
 	ctx := s.seogoSitemapCtx(reqCtx)
 	o := s.seogoOpts()
@@ -687,6 +690,7 @@ var (
 )
 
 func (s *Server) seogoVideoSitemap(c *gin.Context) {
+	sitemapCacheTags(c)
 	reqCtx := c.Request.Context()
 	ctx := s.seogoSitemapCtx(reqCtx)
 	o := s.seogoOpts()
@@ -1095,19 +1099,30 @@ func (s *Server) seogoFeedContent(ctx context.Context, p *store.Post, content st
 	lb := s.links(ctx)
 	sc := &seogoCtx{s: s, ctx: ctx, lb: lb, Kind: "single", Post: p}
 	fill := func(tpl string) string {
-		tpl = yoastVars(tpl)
-		r := strings.NewReplacer(
-			"%postlink%", `<a href="`+html.EscapeString(lb.Permalink(p))+`">`+html.EscapeString(p.Title)+`</a>`,
-			"%bloglink%", `<a href="`+html.EscapeString(lb.HomeURL("/"))+`">`+html.EscapeString(s.settings.String("blogname"))+`</a>`,
-			"%blogdesclink%", `<a href="`+html.EscapeString(lb.HomeURL("/"))+`">`+html.EscapeString(s.settings.String("blogname")+" - "+s.settings.String("blogdescription"))+`</a>`,
-			"%authorlink%", func() string {
+		// One pass over the administrator's template: a substituted value (a post title such as
+		// "%excerpt%", an excerpt holding unescaped text) is never scanned again as template syntax,
+		// and every value is HTML-escaped, since the result is markup in content:encoded.
+		out := seogoVarRe.ReplaceAllStringFunc(yoastVars(tpl), func(m string) string {
+			switch name := strings.ToLower(m[1 : len(m)-1]); name {
+			case "postlink":
+				return `<a href="` + html.EscapeString(lb.Permalink(p)) + `">` + html.EscapeString(p.Title) + `</a>`
+			case "bloglink":
+				return `<a href="` + html.EscapeString(lb.HomeURL("/")) + `">` + html.EscapeString(s.settings.String("blogname")) + `</a>`
+			case "blogdesclink":
+				return `<a href="` + html.EscapeString(lb.HomeURL("/")) + `">` + html.EscapeString(s.settings.String("blogname")+" - "+s.settings.String("blogdescription")) + `</a>`
+			case "authorlink":
 				if a := sc.author(); a != nil {
 					return `<a href="` + html.EscapeString(lb.AuthorLink(a.ID, a.Nicename)) + `">` + html.EscapeString(a.DisplayName) + `</a>`
 				}
 				return ""
-			}(),
-		)
-		return "<p>" + sc.replace(r.Replace(tpl)) + "</p>"
+			default:
+				if v, ok := sc.variable(name); ok {
+					return html.EscapeString(v)
+				}
+				return m
+			}
+		})
+		return "<p>" + tidySep(out, o.Separator) + "</p>"
 	}
 	if o.RSSBefore != "" {
 		content = fill(o.RSSBefore) + content

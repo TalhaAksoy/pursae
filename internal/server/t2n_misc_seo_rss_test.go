@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -46,5 +47,28 @@ func TestT2NMiscSEORSSNeedsUnfiltered(t *testing.T) {
 	}
 	if got := srv.seogoOpts().RSSBefore; strings.Contains(got, "<script") || !strings.Contains(got, "Read more") {
 		t.Errorf("the SEO screen stored %q for a user without unfiltered_html", got)
+	}
+}
+
+// The RSS footer template is expanded once: a post title that is itself a variable (%excerpt%) is
+// not expanded again, and variable values are escaped, so an author's entity-escaped text never
+// turns into markup in content:encoded.
+func TestSeogoRSSFooterNoReexpansion(t *testing.T) {
+	ts, c, srv := testServerBuilderOff(t)
+	installAndLogin(t, ts, c)
+	ctx := context.Background()
+	if err := srv.settings.Set(ctx, map[string]any{seogoSetting: true}); err != nil {
+		t.Fatal(err)
+	}
+	p := &store.Post{Type: "post", Title: "%excerpt%", Slug: "x", Content: "<p>&lt;img src=x onerror=alert(1)&gt; text</p>", Status: "publish", AuthorID: 1}
+	if err := srv.store.InsertPost(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	out := srv.seogoFeedContent(ctx, p, "")
+	if !strings.Contains(out, "appeared first on") || !strings.Contains(out, ">%excerpt%</a>") {
+		t.Fatalf("footer: %s", out)
+	}
+	if strings.Contains(out, "<img") {
+		t.Fatalf("markup in the footer: %s", out)
 	}
 }

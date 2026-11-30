@@ -595,3 +595,69 @@ func TestBmgrChecksumsRemoteOnlyAndTamper(t *testing.T) {
 		t.Errorf("tampered archive: %v", err)
 	}
 }
+
+// A manifest cannot move a table into another part: the server's catalogue decides.
+func TestBmgrManifestCategoryNotTrusted(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("manifest.json")
+	m := bmgrManifest{Format: bmgrFormat, Tables: []bmgrTableInfo{
+		{Name: "users", Category: "media"}, {Name: "app_passwords", Category: "media"}, {Name: "media", Category: "media"},
+	}}
+	_ = json.NewEncoder(w).Encode(m)
+	_ = zw.Close()
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bmgrManifestOf(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tb := range got.Tables {
+		if tb.Category != bmgrCategoryOf(tb.Name) {
+			t.Errorf("table %s kept the archive's category %q", tb.Name, tb.Category)
+		}
+	}
+	if got.Tables[0].Category != "users" {
+		t.Errorf("users filed under %q", got.Tables[0].Category)
+	}
+}
+
+// A crafted settings line (two objects on one line, or a differently cased "KEY") cannot write a kept option.
+func TestBmgrRestoreKeepListCraftedLines(t *testing.T) {
+	_, _, srv := testServerBuilderOff(t)
+	ctx := context.Background()
+	if _, err := srv.store.Pool.Exec(ctx, `DELETE FROM settings WHERE key = ANY($1)`, []string{bmgrOptRemote, "plugin_allow_unsigned"}); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := bmgrLoadSchema(ctx, srv.store.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := `{"key":"blogdescription","value":"\"ok\""},{"key":"` + bmgrOptRemote + `","value":"\"evil\""}` + "\n" +
+		`{"KEY":"x","key":"plugin_allow_unsigned","value":"\"1\""}` + "\n"
+	tx, err := srv.store.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	err = bmgrRestoreDB(ctx, tx, sc, bmgrRestoreOpts{
+		Tables:  map[string]bool{"settings": true},
+		Columns: map[string][]string{"settings": {"key", "value"}},
+		Open:    func(string) (io.Reader, error) { return strings.NewReader(data), nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM settings WHERE key = ANY($1)`, []string{bmgrOptRemote, "plugin_allow_unsigned"}).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d kept options were written from the archive", n)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM settings WHERE key = 'blogdescription'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("ordinary option not restored: %d %v", n, err)
+	}
+}

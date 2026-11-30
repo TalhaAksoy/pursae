@@ -510,6 +510,14 @@ func mcpRestRoute(raw string) (string, bool) {
 		strings.Contains(raw, "..") || strings.Contains(raw, "\\") || strings.ContainsRune(raw, 0) {
 		return "", false
 	}
+	// The route becomes the target of an in-process request line (httptest.NewRequest parses
+	// "METHOD target HTTP/1.0"): a space, CR/LF or other control byte would end it and start header
+	// lines of the caller's choosing. Percent-encoded bytes stay allowed; they are not decoded there.
+	for i := 0; i < len(raw); i++ {
+		if b := raw[i]; b <= 0x20 || b == 0x7f || b == '#' {
+			return "", false
+		}
+	}
 	pathPart, query, _ := strings.Cut(raw, "?")
 	decoded := pathPart
 	for range 4 {

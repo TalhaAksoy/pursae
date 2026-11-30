@@ -314,6 +314,14 @@ func wp2pExtract(pkg string, key wp2pKey, dir string) (*wp2pManifest, []string, 
 			}
 			continue
 		}
+		// A sparse entry (GNU sparse PAX records) expands holes into zeros: its declared size is not
+		// what the package carries, so a few bytes could fill the disk. Neither the WordPress plugin
+		// nor Pursae writes them; they are refused.
+		for k := range h.PAXRecords {
+			if strings.HasPrefix(k, "GNU.sparse.") {
+				return nil, nil, fmt.Errorf("the package entry %s is a sparse file, which is not supported", name)
+			}
+		}
 		if h.Size > wp2pMaxEntry {
 			return nil, nil, fmt.Errorf("the package entry %s is larger than %d GB", name, wp2pMaxEntry>>30)
 		}

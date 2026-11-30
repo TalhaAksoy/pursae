@@ -77,7 +77,7 @@ gets comes from `GET web-builder/v2/documents/{id}/plugins` (docs/developer/web-
 | robots.txt editor | File editor | Edit robots.txt | ✓ Tools › robots.txt editor, served virtually; the default adds the sitemap index. |
 | .htaccess editor | ✓ | ✓ | ✗ Not applicable: Pursae serves every request itself. |
 | Noindex empty terms / paginated pages | — | ✓ | ✓ |
-| Import/export settings | ✓ | ✓ | ✓ JSON file. |
+| Import/export settings | ✓ | ✓ | ✓ JSON file. Importing needs `manage_options` (it rewrites every screen's settings, Role Manager included). |
 
 ### Head output and schema
 
@@ -130,7 +130,7 @@ gets comes from `GET web-builder/v2/documents/{id}/plugins` (docs/developer/web-
 |---|---|---|---|
 | Link counter | Text link counter (internal/received) | Link counter | ✓ Internal, outbound and received links per post and page. |
 | Orphaned content | Premium | — | ✓ Filter of the Link Counter, count on the dashboard. |
-| Bulk editor | Tools › Bulk editor (titles, descriptions) | Bulk edit in posts list | ✓ SEO title, meta description and focus keyphrase for every sitemap post type (posts, pages, products, custom types), 50 per page with search and pagination, with SEO and readability scores. The dashboard, Link Counter and score recalculation cover the same types without a row limit (recalculation runs in batches; the orphan count is cached for five minutes and refreshed on every post save). |
+| Bulk editor | Tools › Bulk editor (titles, descriptions) | Bulk edit in posts list | ✓ SEO title, meta description and focus keyphrase for every sitemap post type (posts, pages, products, custom types), 50 per page with search and pagination, with SEO and readability scores. It lists only the posts the viewer may edit (their own without `edit_others_posts`); the analysis's "previously used keyphrase" names only posts the viewer may read. The dashboard, Link Counter and score recalculation cover the same types without a row limit (recalculation runs in batches; the orphan count is cached for five minutes and refreshed on every post save). |
 
 ### Images, import, REST
 

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"html"
 	"html/template"
@@ -207,6 +208,11 @@ func (s *Server) forumLoginPost(c *gin.Context) {
 		}
 		s.forumAccountFail(c, p, "login", status, msg)
 	}
+	// Login CSRF: the logged-out nonce is the same for every visitor; refuse another site's form.
+	if s.crossSitePost(c) {
+		fail(http.StatusForbidden, "The log in form was sent from another site. Please log in on this page.")
+		return
+	}
 	if !s.checkNonceValue(c, c.PostForm("_wpnonce"), forumAuthNonce) {
 		fail(http.StatusForbidden, "Your session has expired. Please reload the page and try again.")
 		return
@@ -311,6 +317,10 @@ func (s *Server) forumRegisterPost(c *gin.Context) {
 		p := s.forumAuthPage(c, forumViewRegister, redirect)
 		p.Form["user_login"], p.Form["user_email"] = username, email
 		return p
+	}
+	if s.crossSitePost(c) { // login CSRF: registration signs the new account in
+		s.forumAccountFail(c, page(), "register", http.StatusForbidden, "The form was sent from another site. Please register on this page.")
+		return
 	}
 	if !s.checkNonceValue(c, c.PostForm("_wpnonce"), forumAuthNonce) {
 		s.forumAccountFail(c, page(), "register", http.StatusForbidden, "Your session has expired. Please reload the page and try again.")
@@ -495,8 +505,21 @@ func (s *Server) forumVerifyGet(c *gin.Context) {
 		return
 	}
 	vm["used"] = true
-	if err := s.forumSetUserMeta(ctx, u.ID, map[string]any{forumUMetaVerify: vm, forumUMetaEmailVerified: strings.ToLower(u.Email)}, forumUMetaUnverified); err != nil {
+	// One conditional write: the address and the key read above must still be the account's, so a
+	// concurrent change of the e-mail (which rotates the key) cannot get its new address marked proven.
+	mailed, _ := vm["email"].(string)
+	hash, _ := vm["hash"].(string)
+	set, _ := json.Marshal(map[string]any{forumUMetaVerify: vm, forumUMetaEmailVerified: mailed})
+	tag, err := s.store.Pool.Exec(ctx, `UPDATE users SET meta = (coalesce(meta,'{}') - $3::text) || $2::jsonb
+		WHERE id = $1 AND lower(trim(email)) = $4 AND meta->$5->>'hash' = $6`,
+		u.ID, set, forumUMetaUnverified, mailed, forumUMetaVerify, hash)
+	if err != nil {
 		s.forumAccountFail(c, p, "verify", http.StatusInternalServerError, "Something went wrong. Please try again.")
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		p.Extra["failed"] = true
+		s.forumAccountFail(c, p, "verify", http.StatusUnprocessableEntity, "This confirmation link is invalid or has expired. Request a new one below.")
 		return
 	}
 	s.forumPurge(ctx)

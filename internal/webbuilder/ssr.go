@@ -1,11 +1,13 @@
 package webbuilder
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
@@ -49,7 +51,18 @@ type ServerRenderer struct {
 	catErr  error
 
 	lastUse atomicTime
+	waiting atomic.Int32 // callers queued for a runtime (ssrMaxWaiting)
 }
+
+// ssrMaxWaiting bounds the callers queued for a pooled runtime: past it a render is refused
+// (ErrServerRenderBusy) instead of piling up behind one user's long renders.
+const ssrMaxWaiting = 8
+
+// ssrMaxWait bounds how long a caller waits for a pooled runtime.
+var ssrMaxWait = 30 * time.Second
+
+// ErrServerRenderBusy is returned when no pooled runtime frees up in time.
+var ErrServerRenderBusy = errors.New("webbuilder: the server renderer is busy, try again")
 
 // atomicTime is a time read and written from several goroutines.
 type atomicTime struct {
@@ -132,8 +145,14 @@ func (r *ServerRenderer) runtime() (*goja.Runtime, error) {
 
 // Render draws doc (the DocState JSON) like the editor's publish does.
 func (r *ServerRenderer) Render(doc []byte, opts ServerRenderOptions) (*RenderResult, error) {
+	return r.RenderContext(context.Background(), doc, opts)
+}
+
+// RenderContext is Render bound to ctx: a caller that goes away stops waiting for a runtime and
+// interrupts its render.
+func (r *ServerRenderer) RenderContext(ctx context.Context, doc []byte, opts ServerRenderOptions) (*RenderResult, error) {
 	optsJSON, _ := json.Marshal(opts)
-	out, err := r.invoke("__wbRender", string(doc), string(optsJSON))
+	out, err := r.invokeCtx(ctx, "__wbRender", string(doc), string(optsJSON))
 	if err != nil {
 		return nil, err
 	}
@@ -176,8 +195,39 @@ func (r *ServerRenderer) ApplyDesign(section []byte, design string) (json.RawMes
 
 // invoke calls a global function of the bundle with string arguments on a pooled runtime.
 func (r *ServerRenderer) invoke(name string, args ...string) (string, error) {
+	return r.invokeCtx(context.Background(), name, args...)
+}
+
+// invokeCtx is invoke bound to ctx. Taking a runtime is bounded too: at most ssrMaxWaiting callers
+// queue, each for at most ssrMaxWait, so one user's long renders cannot hold everyone else's.
+func (r *ServerRenderer) invokeCtx(ctx context.Context, name string, args ...string) (string, error) {
 	r.lastUse.set(time.Now())
-	vm := <-r.pool
+	var vm *goja.Runtime
+	select {
+	case vm = <-r.pool:
+	default:
+		if r.waiting.Add(1) > ssrMaxWaiting {
+			r.waiting.Add(-1)
+			return "", ErrServerRenderBusy
+		}
+		wait := time.NewTimer(ssrMaxWait)
+		select {
+		case vm = <-r.pool:
+		case <-ctx.Done():
+			r.waiting.Add(-1)
+			wait.Stop()
+			return "", ctx.Err()
+		case <-wait.C:
+			r.waiting.Add(-1)
+			return "", ErrServerRenderBusy
+		}
+		r.waiting.Add(-1)
+		wait.Stop()
+	}
+	if err := ctx.Err(); err != nil {
+		r.pool <- vm
+		return "", err
+	}
 	if vm == nil {
 		var err error
 		if vm, err = r.runtime(); err != nil {
@@ -186,8 +236,9 @@ func (r *ServerRenderer) invoke(name string, args ...string) (string, error) {
 		}
 	}
 	timer := time.AfterFunc(r.timeout, func() { vm.Interrupt("timeout") })
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt("canceled") }) // the caller went away
 	out, err := r.call(vm, name, args)
-	if !timer.Stop() {
+	if !timer.Stop() || !stop() {
 		vm = nil // interrupted: never reuse a runtime stopped mid-run
 	}
 	if err != nil {

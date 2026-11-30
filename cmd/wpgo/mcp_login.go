@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"wpgo/internal/cli"
 )
 
 // mcpAuth signs the bridge's requests: an Application Password (HTTP Basic) or an OAuth token pair
@@ -61,6 +63,9 @@ func (a *mcpAuth) refresh(ctx context.Context, client *http.Client, failedToken 
 	defer a.mu.Unlock()
 	if a.tok.AccessToken != failedToken {
 		return nil
+	}
+	if _, err := mcpSiteEndpoint(a.tok.Site, a.tok.TokenURL); err != nil {
+		return fmt.Errorf("%w (run `wpgo mcp login --url %s` again)", err, a.tok.Site)
 	}
 	tr, err := mcpTokenRequest(ctx, client, a.tok.TokenURL, url.Values{"grant_type": {"refresh_token"},
 		"refresh_token": {a.tok.RefreshToken}, "client_id": {a.tok.ClientID}})
@@ -106,7 +111,7 @@ func mcpTokenRequest(ctx context.Context, client *http.Client, endpoint string, 
 		if msg == "" {
 			msg = resp.Status
 		}
-		return nil, fmt.Errorf("token endpoint: %s", msg)
+		return nil, fmt.Errorf("token endpoint: %s", cli.Sanitize(msg))
 	}
 	return &tr, nil
 }
@@ -175,7 +180,16 @@ func runMCPLogin(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	base := u.String()
-	client := &http.Client{Timeout: 30 * time.Second}
+	// Everything the login sends (registration, the code with its PKCE verifier, the refresh token)
+	// goes to the site named by --url only: redirects and the endpoints the site's metadata lists are
+	// held to the same origin and to the https / localhost rule.
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		_, err := mcpSiteEndpoint(base, r.URL.String())
+		return err
+	}}
 	var meta struct {
 		Auth  string `json:"authorization_endpoint"`
 		Token string `json:"token_endpoint"`
@@ -183,6 +197,13 @@ func runMCPLogin(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	}
 	if err := mcpGetJSON(ctx, client, base+"/.well-known/oauth-authorization-server", &meta); err != nil || meta.Auth == "" || meta.Token == "" || meta.Reg == "" {
 		return fmt.Errorf("could not read the site's OAuth metadata: %v", err)
+	}
+	for _, ep := range []*string{&meta.Auth, &meta.Token, &meta.Reg} {
+		v, err := mcpSiteEndpoint(base, *ep)
+		if err != nil {
+			return fmt.Errorf("the site's OAuth metadata: %w", err)
+		}
+		*ep = v
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -203,7 +224,7 @@ func runMCPLogin(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated || json.Unmarshal(rb, &reg) != nil || reg.ClientID == "" {
-		return fmt.Errorf("client registration failed: %s", strings.TrimSpace(string(rb)))
+		return fmt.Errorf("client registration failed: %s", cli.Sanitize(strings.TrimSpace(string(rb))))
 	}
 	verifier, state := mcpRand(), mcpRand()
 	sum := sha256.Sum256([]byte(verifier))
@@ -244,7 +265,7 @@ func runMCPLogin(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	})}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
-	fmt.Fprintln(stderr, "Open this URL to sign in and approve access:\n\n  "+authURL+"\n")
+	fmt.Fprintln(stderr, "Open this URL to sign in and approve access:\n\n  "+cli.Sanitize(authURL)+"\n")
 	if !*noBrowser {
 		openBrowser(authURL)
 	}
@@ -274,6 +295,27 @@ func runMCPLogin(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	}
 	fmt.Fprintf(stdout, "Signed in. Token saved to %s\nClient config:\n{\"mcpServers\":{\"pursae\":{\"command\":\"wpgo\",\"args\":[\"mcp\",\"--url\",%q]}}}\n", path, base)
 	return nil
+}
+
+// mcpSiteEndpoint checks a URL the site gave (an OAuth endpoint, a redirect) against the site the
+// operator named: an absolute http(s) URL on the same scheme and host, allowed by mcpURLAllowed. It
+// returns the URL re-encoded (control characters are refused by the parser).
+func mcpSiteEndpoint(site, raw string) (string, error) {
+	b, err := url.Parse(site)
+	if err != nil || b.Host == "" {
+		return "", fmt.Errorf("invalid site URL %q", cli.Sanitize(site))
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return "", fmt.Errorf("refusing the endpoint %q: not an absolute URL", cli.Sanitize(raw))
+	}
+	if err := mcpURLAllowed(u); err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(u.Scheme, b.Scheme) || !strings.EqualFold(u.Host, b.Host) {
+		return "", fmt.Errorf("refusing the endpoint %s: it is not on the site %s", cli.Sanitize(u.Redacted()), b.Host)
+	}
+	return u.String(), nil
 }
 
 func mcpGetJSON(ctx context.Context, client *http.Client, u string, out any) error {

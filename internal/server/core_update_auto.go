@@ -140,7 +140,7 @@ func (s *Server) coreAutoUpdate(ctx context.Context) string {
 		s.setCoreAutoLast(ctx, coreAutoResult{Version: latest, At: time.Now().UTC(), Status: "skipped", Error: err.Error()})
 		return ""
 	}
-	version, err := s.coreUpdate(ctx, target)
+	version, err := s.coreUpdate(ctx, target, latest)
 	if err != nil {
 		coreBusy.Store(false)
 		slog.Warn("core auto-update failed; the site stays on its version", "version", latest, "err", err)

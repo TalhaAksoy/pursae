@@ -50,7 +50,7 @@ func (s *Server) wbServerRender(c *gin.Context, p *store.Post, res *webbuilder.D
 		return nil, &wbRenderErr{err: err, unavailable: true}
 	}
 	lb := s.links(c)
-	rr, err := r.Render(res.JSON, webbuilder.ServerRenderOptions{
+	rr, err := r.RenderContext(c.Request.Context(), res.JSON, webbuilder.ServerRenderOptions{
 		PostID:           p.ID,
 		SiteURL:          strings.TrimRight(lb.HomeURL("/"), "/"),
 		FormActionPrefix: lb.HomeURL("/wp-json/" + webbuilder.RESTNamespace + "/forms/" + itoa64(p.ID) + "/"),

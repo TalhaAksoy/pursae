@@ -567,3 +567,26 @@ func TestHeadlessGoRestoreValidatesAgainstSchema(t *testing.T) {
 		t.Fatalf("restored values: %v", e.Data)
 	}
 }
+
+// GraphQL create(status: PUBLISHED) follows the REST rule: create alone stores only a draft.
+func TestHeadlessGoGraphQLCreatePublishNeedsUpdate(t *testing.T) {
+	base, _, srv := hgSite(t)
+	hgMemo(t, srv, false)
+	createOnly := hgNewToken(t, srv, &hgToken{Name: "C", Kind: "custom", Permissions: map[string][]string{"memo": {"create", "find", "findOne"}}})
+	out := hgGQL(t, base, createOnly, `mutation { createMemo(data: {title: "Pub"}, status: PUBLISHED) { documentId } }`)
+	if out["errors"] == nil {
+		t.Fatalf("create-only token published through GraphQL: %v", out)
+	}
+	var n int
+	_ = srv.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM hg_entries WHERE published_data IS NOT NULL`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("published rows: %d", n)
+	}
+	if out := hgGQL(t, base, createOnly, `mutation { createMemo(data: {title: "Draft"}) { documentId } }`); out["errors"] != nil {
+		t.Fatalf("draft create refused: %v", out)
+	}
+	both := hgNewToken(t, srv, &hgToken{Name: "CU", Kind: "custom", Permissions: map[string][]string{"memo": {"create", "update"}}})
+	if out := hgGQL(t, base, both, `mutation { createMemo(data: {title: "Pub2"}, status: PUBLISHED) { documentId } }`); out["errors"] != nil {
+		t.Fatalf("create+update publish refused: %v", out)
+	}
+}

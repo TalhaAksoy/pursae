@@ -193,3 +193,23 @@ func TestImgeditThumbnailOnlyAndScale(t *testing.T) {
 		t.Errorf("after scale: %s %dx%d", got.FilePath, got.Width, got.Height)
 	}
 }
+
+// The editor's transforms run while the process-wide decode slot is held, as the REST edit route's do.
+func TestImgeditTransformsUnderDecodeSlot(t *testing.T) {
+	_, _, call := imgeditEnv(t)
+	var outside int
+	old := imgeditApplyOps
+	imgeditApplyOps = func(img image.Image, ops []media.Op) image.Image {
+		if media.ProcessSlotsInUse() == 0 {
+			outside++
+		}
+		return old(img, ops)
+	}
+	defer func() { imgeditApplyOps = old }()
+	if out := call(url.Values{"do": {"save"}, "target": {"all"}, "history": {`[{"r":90}]`}}); out["success"] != true {
+		t.Fatalf("save: %v", out)
+	}
+	if outside != 0 {
+		t.Fatalf("%d transforms ran outside the decode slot", outside)
+	}
+}

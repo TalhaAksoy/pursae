@@ -1166,6 +1166,7 @@ var screenOptionNames = map[string]bool{"edit_post_per_page": true, "edit_page_p
 
 // setScreenOptions queues the Screen Options tab for the page being rendered.
 func (s *Server) setScreenOptions(c *gin.Context, so screenOptions) {
+	esc := template.HTMLEscapeString // ids and labels may derive from a request's taxonomy or post type
 	var b strings.Builder
 	b.WriteString("<div id=\"screen-options-wrap\" class=\"hidden\" tabindex=\"-1\" aria-label=\"Screen Options Tab\">\n<form id=\"adv-settings\" method=\"post\">\n")
 	if len(so.Boxes) > 0 {
@@ -1176,7 +1177,7 @@ func (s *Server) setScreenOptions(c *gin.Context, so screenOptions) {
 				checked = ""
 			}
 			fmt.Fprintf(&b, "<label for=\"%s-hide\"><input class=\"hide-postbox-tog\" name=\"%s-hide\" type=\"checkbox\" id=\"%s-hide\" value=\"%s\"%s />%s</label>\n",
-				box.ID, box.ID, box.ID, box.ID, checked, template.HTMLEscapeString(box.Label))
+				esc(box.ID), esc(box.ID), esc(box.ID), esc(box.ID), checked, esc(box.Label))
 		}
 		b.WriteString("</fieldset>\n")
 	}
@@ -1188,7 +1189,7 @@ func (s *Server) setScreenOptions(c *gin.Context, so screenOptions) {
 				checked = ""
 			}
 			fmt.Fprintf(&b, "<label><input class=\"hide-column-tog\" name=\"%s-hide\" type=\"checkbox\" id=\"%s-hide\" value=\"%s\"%s />%s</label>\n",
-				col.ID, col.ID, col.ID, checked, template.HTMLEscapeString(col.Label))
+				esc(col.ID), esc(col.ID), esc(col.ID), checked, esc(col.Label))
 		}
 		b.WriteString("</fieldset>\n")
 	}
@@ -1196,7 +1197,7 @@ func (s *Server) setScreenOptions(c *gin.Context, so screenOptions) {
 		fmt.Fprintf(&b, "<fieldset class=\"screen-options\"><legend>Pagination</legend>\n<label for=\"%s\">%s</label>\n"+
 			"<input type=\"number\" step=\"1\" min=\"1\" max=\"999\" class=\"screen-per-page\" name=\"wp_screen_options[value]\" id=\"%s\" maxlength=\"3\" value=\"%d\" />\n"+
 			"<input type=\"hidden\" name=\"wp_screen_options[option]\" value=\"%s\" />\n</fieldset>\n",
-			so.PerPageOption, defaultStr(so.PerPageLabel, "Number of items per page:"), so.PerPageOption, so.PerPage, so.PerPageOption)
+			esc(so.PerPageOption), esc(defaultStr(so.PerPageLabel, "Number of items per page:")), esc(so.PerPageOption), so.PerPage, esc(so.PerPageOption))
 	}
 	if so.ViewMode != "" {
 		list, excerpt := ` checked="checked"`, ""

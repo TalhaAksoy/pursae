@@ -432,6 +432,9 @@ func (s *Server) gooProcessCheckout(c *gin.Context, form map[string][]string) (*
 		gooRememberGuestOrder(sess, o.ID)
 	}
 	sess.touch()
+	// The session now holds the billing data and the order awaiting payment: a guest cookie key someone
+	// else may know (one planted in this browser) must not keep naming it.
+	sess.gooRekeyGuest()
 	if !cart.NeedsPayment() {
 		if err := s.gooPaymentComplete(ctx, o, ""); err != nil {
 			return nil, o, []string{err.Error()}

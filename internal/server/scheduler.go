@@ -20,6 +20,8 @@ import (
 	"wpgo/internal/auth"
 	"wpgo/internal/config"
 	"wpgo/internal/mail"
+
+	"wpgo/internal/plugins"
 )
 
 // WP-Cron without visitors: a runner claims due rows of the jobs table with FOR UPDATE SKIP LOCKED,
@@ -388,8 +390,12 @@ func (s *Server) runJob(ctx context.Context, handlers map[string]jobHandler, j d
 		}
 		return nil
 	case s.plugins != nil && s.plugins.hooks.HasAction(j.name):
-		s.plugins.hooks.DoAction(withPluginElevated(ctx), j.name, j.payload)
-		return nil
+		// A job without an owner is a core job (the Backup Manager's schedule): only the core's own
+		// callbacks run, elevated. A plugin listening on the same name is not handed the elevated
+		// scope (which the cron permission gates for its own events).
+		if s.plugins.hooks.DoActionOwner(withPluginElevated(ctx), plugins.CoreOwner, j.name, j.payload) {
+			return nil
+		}
 	}
 	return fmt.Errorf("no handler for %q", j.name)
 }

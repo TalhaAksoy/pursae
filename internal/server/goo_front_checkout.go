@@ -443,6 +443,10 @@ func (s *Server) gooCheckoutPost(c *gin.Context) {
 
 // gooRunCheckout checks the nonce and processes the checkout.
 func (s *Server) gooRunCheckout(c *gin.Context, form url.Values) (*gooPaymentResult, []string) {
+	// Checkout can open an account and sign it in; another site's form must not drive it (login CSRF).
+	if s.crossSitePost(c) {
+		return nil, []string{"We were unable to process your order, please try again."}
+	}
 	if !s.checkNonceValue(c, form.Get("woocommerce-process-checkout-nonce"), "woocommerce-process_checkout") {
 		return nil, []string{"We were unable to process your order, please try again."}
 	}

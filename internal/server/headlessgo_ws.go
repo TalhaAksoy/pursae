@@ -66,6 +66,7 @@ type hgWSConn struct {
 	wmu    sync.Mutex // guards writes and closed
 	closed bool
 	a      *hgAuth
+	cred   string // the token that authenticated the connection, re-checked before each operation
 	mu     sync.Mutex
 	ops    map[string]chan struct{} // running operations by id; closed to stop one
 	done   chan struct{}
@@ -107,6 +108,10 @@ func (s *Server) hgGQLWebSocket(c *gin.Context, a *hgAuth, st hgSettings) {
 		Handler: func(ws *websocket.Conn) {
 			ws.MaxPayloadBytes = hgWSMaxMessage
 			wc := &hgWSConn{s: s, c: c, st: st, ws: ws, a: a, ops: map[string]chan struct{}{}, done: make(chan struct{})}
+			if a != nil && (a.Kind == "token" || a.Kind == hgUserKind) {
+				_, val, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+				wc.cred = strings.TrimSpace(val)
+			}
 			wc.serve()
 		},
 	}
@@ -242,20 +247,53 @@ func (wc *hgWSConn) init(payload json.RawMessage) bool {
 	if strings.HasPrefix(tok, hgPreviewPrefix) {
 		return false // preview tokens read one entry; they cannot subscribe
 	}
+	a := wc.resolve(wc.st, tok)
+	if a == nil {
+		return false
+	}
+	wc.mu.Lock()
+	wc.a, wc.cred = a, tok
+	wc.mu.Unlock()
+	return true
+}
+
+// resolve turns a user token (JWT) or an API token into the caller's rights; nil when it is no
+// longer valid.
+func (wc *hgWSConn) resolve(st hgSettings, tok string) *hgAuth {
 	if strings.Count(tok, ".") == 2 { // a signed-in user's token (headlessgo_users.go)
-		u := wc.s.hgUserFromToken(wc.c, wc.st, tok)
+		u := wc.s.hgUserFromToken(wc.c, st, tok)
 		if u == nil {
-			return false
+			return nil
 		}
-		wc.a = &hgAuth{Kind: hgUserKind, UserID: u.ID, Public: wc.st.Public, Authenticated: wc.st.Authenticated, OwnerOnly: wc.st.OwnerOnly}
-		return true
+		return &hgAuth{Kind: hgUserKind, UserID: u.ID, Public: st.Public, Authenticated: st.Authenticated, OwnerOnly: st.OwnerOnly}
 	}
 	t := wc.s.hgTokenByValue(wc.c, tok)
 	if t == nil {
-		return false
+		return nil
 	}
-	wc.a = &hgAuth{Kind: "token", Token: t, Public: wc.st.Public}
-	return true
+	return &hgAuth{Kind: "token", Token: t, Public: st.Public}
+}
+
+// refresh re-reads the settings and re-checks the connection's credential, as a new request would:
+// a deleted or regenerated token, a changed password and permission edits apply to an open socket
+// too. false when the credential no longer works.
+func (wc *hgWSConn) refresh() (*hgAuth, hgSettings, bool) {
+	st := wc.s.hgLoad()
+	wc.mu.Lock()
+	a, cred := wc.a, wc.cred
+	wc.mu.Unlock()
+	switch {
+	case cred != "":
+		if a = wc.resolve(st, cred); a == nil {
+			return nil, st, false
+		}
+	case a == nil || a.Kind == "public":
+		a = &hgAuth{Kind: "public", Public: st.Public}
+	}
+	wc.mu.Lock()
+	wc.a, wc.st = a, st
+	wc.mu.Unlock()
+	return a, st, true
 }
 
 // subscribe starts an operation; it reports false when the connection must close.
@@ -279,6 +317,11 @@ func (wc *hgWSConn) subscribe(id string, payload json.RawMessage) bool {
 	if n >= hgWSMaxOps {
 		return fail(hgGQLErrorDoc("Too many operations on this connection.", "SERVICE_UNAVAILABLE"))
 	}
+	a, st, ok := wc.refresh()
+	if !ok {
+		wc.closeWith(4403, "Forbidden")
+		return false
+	}
 	doc, err := hgGQLParse(req.Query)
 	if err != nil {
 		return fail(hgGQLRequestError(err))
@@ -288,13 +331,13 @@ func (wc *hgWSConn) subscribe(id string, payload json.RawMessage) bool {
 		return fail(hgGQLRequestError(err))
 	}
 	if op.kind != "subscription" {
-		ex, sel, _, errDoc := wc.s.hgGQLPrepare(wc.c, wc.a, wc.st, req, doc, op)
+		ex, sel, _, errDoc := wc.s.hgGQLPrepare(wc.c, a, st, req, doc, op)
 		if errDoc != nil {
 			return fail(errDoc)
 		}
 		return wc.sendPayload(id, "next", ex.run(op, sel)) && wc.send(hgWSMsg{ID: id, Type: "complete"})
 	}
-	sub, _, errDoc := wc.s.hgGQLSubscription(wc.c, wc.a, wc.st, req, doc, op)
+	sub, _, errDoc := wc.s.hgGQLSubscription(wc.c, a, st, req, doc, op)
 	if errDoc != nil {
 		return fail(errDoc)
 	}
@@ -372,6 +415,10 @@ func (wc *hgWSConn) keepAlive() {
 		case <-ping.C:
 			if !wc.s.hgOn() || !wc.s.hgLoad().GraphQL {
 				wc.closeWith(1001, "GraphQL is switched off")
+				return
+			}
+			if _, _, ok := wc.refresh(); !ok { // running subscriptions end with the credential
+				wc.closeWith(4403, "Forbidden")
 				return
 			}
 			if !wc.send(hgWSMsg{Type: "ping"}) {

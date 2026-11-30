@@ -642,3 +642,28 @@ func TestGooikePllLanguageNecessary(t *testing.T) {
 		t.Errorf("categories after sanitize: %q, %q", st.Cookies[0].Category, st.Cookies[1].Category)
 	}
 }
+
+// The policy links are banner hrefs: every save path (here the REST option group with a
+// settings-scoped password, which lacks unfiltered_html) keeps only http(s) or site-relative URLs.
+func TestGooikePolicyURLSchemeOnEverySavePath(t *testing.T) {
+	base, _, srv := gooikeSite(t)
+	pass, _, err := srv.createAppPassword(context.Background(), 1, "Settings agent", "", "settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := secBasic(t, http.MethodPost, base+"/wp-json/pursae/v1/options/cookie", "admin", pass,
+		`{"cookie_policy_url":"javascript:alert(1)","privacy_url":"JaVaScRiPt:alert(2)","notice_url":"https://example.test/notice"}`)
+	if code != http.StatusOK {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	st := srv.gooikeLoad()
+	if st.CookiePolicyURL != "" || st.PrivacyURL != "" || st.NoticeURL != "https://example.test/notice" {
+		t.Fatalf("stored: %q %q %q", st.CookiePolicyURL, st.PrivacyURL, st.NoticeURL)
+	}
+	if page := bodyOf(anonGet(t, base+"/")); strings.Contains(strings.ToLower(page), "javascript:alert") {
+		t.Fatal("javascript: link on the page")
+	}
+	if got := gooikeSanitize(gooikeSettings{CookiePolicyURL: "/cookies", PrivacyURL: `/\evil.example`}); got.CookiePolicyURL != "/cookies" || got.PrivacyURL != "" {
+		t.Fatalf("sanitize: %q %q", got.CookiePolicyURL, got.PrivacyURL)
+	}
+}

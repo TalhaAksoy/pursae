@@ -33,7 +33,7 @@ class El {
 	contains() { return true; }
 }
 
-function setup({ cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false } = {}) {
+function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false } = {}) {
 	const C = { cookie: 'gooike_consent', days: 365, v: 1, cats: [{ key: 'necessary', signals: [] }, { key: 'statistics', signals: ['analytics_storage'] }, { key: 'marketing', signals: ['ad_storage'] }],
 		cookies: { statistics: ['_ga', '_gid', '_ga_*'] }, cm: true, log: true, endpoint: '/beacon', mode: 'gdpr', gpc: true, signals: ['analytics_storage', 'ad_storage'], ...cfg };
 	const jar = new Map();
@@ -48,12 +48,14 @@ function setup({ cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cook
 	const listeners = {}; const beacons = []; const gtag = []; const events = [];
 	const doc = {
 		readyState: 'complete', documentElement: new El('html'), body, activeElement: null,
-		getElementById: (id) => els[id] || null,
+		// shadow: a look-alike element in post content, earlier in the document than the real island.
+		getElementById: (id) => (id === 'gooike-config' && shadow) || els[id] || null,
 		createElement: (t) => new El(t),
 		contains: () => true,
 		addEventListener: (n, f) => { (listeners[n] ||= []).push(f); },
 		dispatchEvent: (e) => { events.push(e); return true; },
 		querySelectorAll(sel) {
+			if (sel === 'script#gooike-config[type="application/json"]') return [els['gooike-config']];
 			if (sel.startsWith('[data-gooike-category]')) return body.children.filter((e) => e.hasAttribute('data-gooike-category') && !e.hasAttribute('data-gooike-done'));
 			return [];
 		},
@@ -88,6 +90,14 @@ test('accept all activates blocked scripts, updates Consent Mode and logs', () =
 	assert.equal(t.beacons.length, 1); assert.equal(JSON.parse(t.beacons[0].b.p).action, 'accept_all');
 	assert.ok(t.jar.has('gooike_consent'));
 	assert.equal(t.els['gooike-banner'].hidden, true);
+});
+
+test('a look-alike #gooike-config in post content does not replace the server island', () => {
+	const t = setup({ shadow: new El('div', { text: '{"mode":"none"}' }) });
+	t.doc.getElementById('gooike-config').textContent = '{"mode":"none"}';
+	assert.equal(t.els['gooike-banner'].hidden, false, 'banner still shows');
+	assert.equal(t.win.Gooike.granted('marketing'), false, 'nothing optional is granted');
+	assert.equal(t.live().length, 0);
 });
 
 test('reject keeps scripts inert and denies signals', () => {

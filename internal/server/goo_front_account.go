@@ -353,6 +353,12 @@ func (s *Server) gooLoginPost(c *gin.Context) {
 		s.gooAddNotice(c, "error", msg)
 		s.gooRedirect(c, back)
 	}
+	// Login CSRF: a logged-out visitor's nonce is the same for everyone, so another site's page could
+	// read it and sign the visitor in to an account of its choosing; refuse it as /wp-login does.
+	if s.crossSitePost(c) {
+		fail("<strong>Error:</strong> The log in form was sent from another site. Please log in on this page.")
+		return
+	}
 	if !s.checkNonceValue(c, c.PostForm("woocommerce-login-nonce"), "woocommerce-login") {
 		fail("<strong>Error:</strong> Your session has expired. Please reload the page and try again.")
 		return
@@ -565,6 +571,10 @@ func (s *Server) gooRegisterPost(c *gin.Context) {
 	fail := func(msg string) {
 		s.gooAddNotice(c, "error", msg)
 		s.gooRedirect(c, account)
+	}
+	if s.crossSitePost(c) { // login CSRF: registration signs the new account in
+		fail("<strong>Error:</strong> The form was sent from another site. Please register on this page.")
+		return
 	}
 	if !s.gooOptBool("enable_myaccount_registration") || !s.checkNonceValue(c, c.PostForm("woocommerce-register-nonce"), "woocommerce-register") {
 		fail("<strong>Error:</strong> Registration is not allowed.")

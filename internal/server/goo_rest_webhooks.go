@@ -268,6 +268,26 @@ func (s *Server) gooWebhookFireAny(ctx context.Context, topics []string, resourc
 		}
 	}
 	rows.Close()
+	// Deliver only while the webhook's owner may still read the store's data (WC_Webhook builds the
+	// payload as its user): a deleted, demoted or front-end-only owner stops receiving deliveries.
+	// Rows without an owner (user_id 0) predate owner tracking and keep delivering.
+	kept := hooks[:0]
+	owners := map[int64]bool{}
+	for _, h := range hooks {
+		if h.UserID > 0 {
+			ok, seen := owners[h.UserID]
+			if !seen {
+				u, err := s.store.UserByID(ctx, h.UserID)
+				ok = err == nil && u != nil && appPasswordsAvailable(u) && u.Can("manage_woocommerce", nil)
+				owners[h.UserID] = ok
+			}
+			if !ok {
+				continue
+			}
+		}
+		kept = append(kept, h)
+	}
+	hooks = kept
 	if len(hooks) == 0 {
 		return
 	}

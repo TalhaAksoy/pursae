@@ -1,13 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"wpgo/internal/store"
 )
@@ -397,5 +401,44 @@ func TestRESTUsersCommentsFix018(t *testing.T) {
 	_ = pool.QueryRow(ctx, `SELECT post_count FROM terms WHERE id = $1`, cat).Scan(&after)
 	if after != before {
 		t.Errorf("category count %d after delete, want %d", after, before)
+	}
+}
+
+// batch/v1 items pass the firewall one by one (rules and rate limit) and keep their declared method.
+func TestRESTBatchFirewallAndMethod(t *testing.T) {
+	s := secStart(t)
+	h := s.srv.Handler()
+	send := func(items []any) []any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"requests": items})
+		req := httptest.NewRequest(http.MethodPost, "/wp-json/batch/v1", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "192.0.2.77:40000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var out struct{ Responses []any }
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if rec.Code != http.StatusMultiStatus {
+			t.Fatalf("batch: %d %s", rec.Code, rec.Body)
+		}
+		return out.Responses
+	}
+	status := func(r any) int { m, _ := r.(map[string]any); f, _ := m["status"].(float64); return int(f) }
+	rs := send([]any{
+		map[string]any{"method": "POST", "path": "/wp/v2/posts?x=%3Cscript%3Ealert(1)%3C/script%3E"},
+		map[string]any{"method": "POST", "path": "/wp/v2/posts?_method=GET"},
+		map[string]any{"method": "POST", "path": "/wp/v2/posts", "headers": map[string]any{"X-HTTP-Method-Override": "GET"}},
+	})
+	if len(rs) != 3 || status(rs[0]) != http.StatusForbidden {
+		t.Fatalf("a firewall rule did not apply to a batch item: %v", rs)
+	}
+	if status(rs[1]) == http.StatusOK || status(rs[2]) == http.StatusOK {
+		t.Fatalf("a batch item overrode its declared method: %v", rs)
+	}
+	// Each item counts toward the visitor's rate limit.
+	before := s.srv.fwLimiter().hit("192.0.2.77", time.Now())
+	send([]any{map[string]any{"method": "POST", "path": "/wp/v2/posts"}, map[string]any{"method": "POST", "path": "/wp/v2/posts"}})
+	if after := s.srv.fwLimiter().hit("192.0.2.77", time.Now()); after-before < 4 {
+		t.Fatalf("batch items were not counted: %d -> %d", before, after)
 	}
 }

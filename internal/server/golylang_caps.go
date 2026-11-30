@@ -25,6 +25,12 @@ func pllCanTranslate(u *store.User, slug string) bool {
 		(slug != "" && u.Can(pllCapTranslatePrefix+slug, nil))
 }
 
+// pllCanTranslateAll reports whether u may work on every language's translations (manage_options or
+// manage_translations): what deleting or cleaning shared strings needs.
+func pllCanTranslateAll(u *store.User) bool {
+	return u != nil && (u.Can("manage_options", nil) || u.Can(pllCapManageTranslations, nil))
+}
+
 // pllCanTranslateAny reports whether u may translate into at least one language.
 func pllCanTranslateAny(u *store.User) bool {
 	if u == nil {

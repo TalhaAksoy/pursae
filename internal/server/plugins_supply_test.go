@@ -176,13 +176,13 @@ func TestCoreSelfUpdateNeedsPinnedRoot(t *testing.T) {
 	if !strings.Contains(body, "This site cannot update itself") || !strings.Contains(body, "PURSAE_TRUST_HUB_KEYS") {
 		t.Error("the Updates screen does not explain why a build without a root key cannot update")
 	}
-	if _, err := srv.coreUpdate(ctx, target); err == nil {
+	if _, err := srv.coreUpdate(ctx, target, ""); err == nil {
 		t.Fatal("core update without a root key")
 	}
 
 	rootPub, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
 	withRootKeys(t, rootPub)
-	if _, err := srv.coreUpdate(ctx, target); err == nil || !strings.Contains(err.Error(), "endorsed") {
+	if _, err := srv.coreUpdate(ctx, target, ""); err == nil || !strings.Contains(err.Error(), "endorsed") {
 		t.Fatalf("unendorsed Manager key: %v", err)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "old binary" {
@@ -192,7 +192,14 @@ func TestCoreSelfUpdateNeedsPinnedRoot(t *testing.T) {
 	hub.mu.Lock()
 	hub.keys[len(hub.keys)-1]["endorsement"] = k.Endorsement
 	hub.mu.Unlock()
-	if v, err := srv.coreUpdate(ctx, target); err != nil || v != "9.9.9" {
+	// The install is bound to the version decided on: a different announced release is not installed.
+	if _, err := srv.coreUpdate(ctx, target, "9.9.8"); err == nil || !strings.Contains(err.Error(), "instead of 9.9.8") {
+		t.Fatalf("installed a release other than the approved one: %v", err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "old binary" {
+		t.Fatal("replaced by a release other than the approved one")
+	}
+	if v, err := srv.coreUpdate(ctx, target, "9.9.9"); err != nil || v != "9.9.9" {
 		t.Fatalf("endorsed release: %v %v", v, err)
 	}
 	if b, _ := os.ReadFile(target); !bytes.Equal(b, bin) {

@@ -310,7 +310,8 @@ func (s *Server) cacheTags(c *gin.Context, q *siteQuery) {
 // Purging ----------------------------------------------------------------------
 
 // purgePost drops the pages a post change can affect: the post, every listing it appears on and,
-// when it is (or was) public, the sidebar widgets that list recent posts.
+// the sidebar widgets and in-content listings of recent posts (whatever the new status: an unpublish
+// must reach them too).
 func (s *Server) purgePost(ctx context.Context, p *store.Post) {
 	if p != nil {
 		s.gocdnPurgePostPages(ctx, p) // CDNs that cache HTML (gocdn_housekeeping.go)
@@ -319,7 +320,7 @@ func (s *Server) purgePost(ctx context.Context, p *store.Post) {
 	if c == nil || p == nil {
 		return
 	}
-	tags := []string{"post:" + itoa64(p.ID), "author:" + itoa64(p.AuthorID), "feed", "home", "404", "search", "archive:" + p.Type}
+	tags := []string{"post:" + itoa64(p.ID), "author:" + itoa64(p.AuthorID), "feed", "home", "404", "search", "archive:" + p.Type, sitemapCacheTag}
 	if p.PublishedAt != nil {
 		t := p.PublishedAt.In(s.loc())
 		tags = append(tags, t.Format("date:2006"), t.Format("date:2006-01"), t.Format("date:2006-01-02"))
@@ -329,9 +330,9 @@ func (s *Server) purgePost(ctx context.Context, p *store.Post) {
 			tags = append(tags, "term:"+itoa64(t.ID))
 		}
 	}
-	if p.Status != "draft" && p.Status != "auto-draft" && p.Status != "pending" {
-		tags = append(tags, "widgets")
-	}
+	// Always: the post's previous status is not known here, and a post just moved back to draft or
+	// pending must leave the listings (widgets, query loops, latest posts) that showed it while public.
+	tags = append(tags, "widgets")
 	if s.hgOn() {
 		tags = append(tags, hgCacheTag) // Pursae Headless answers populate WordPress posts
 	}
@@ -356,7 +357,7 @@ func (s *Server) purgeTerm(t *store.Term, deleted bool) {
 	if t == nil {
 		return
 	}
-	tags := []string{"term:" + itoa64(t.ID), "widgets", "404"}
+	tags := []string{"term:" + itoa64(t.ID), "widgets", "404", sitemapCacheTag}
 	if deleted {
 		if def := int64(s.settings.Int("default_category")); t.Taxonomy == "category" && def > 0 && def != t.ID {
 			tags = append(tags, "term:"+itoa64(def))

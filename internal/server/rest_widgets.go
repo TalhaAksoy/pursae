@@ -789,8 +789,20 @@ func (api *restAPI) batch(c *gin.Context, r *restRequest) {
 		}
 		req.Host = c.Request.Host
 		req.RemoteAddr = c.Request.RemoteAddr
+		// The item runs with the method it declares: no ?_method= or override header may turn it
+		// into another (the batch's own method check above would not see that one).
+		if q := req.URL.Query(); q.Has("_method") {
+			q.Del("_method")
+			req.URL.RawQuery = q.Encode()
+			req.RequestURI = req.URL.RequestURI()
+		}
+		req.Header.Del("X-HTTP-Method-Override")
 		rec := httptest.NewRecorder()
-		s.engine.ServeHTTP(rec, req)
+		// Each item is a request of its own to the firewall: counted against the visitor's rate
+		// limit and matched against the request rules, as if it had come on its own.
+		if !s.firewallServe(rec, req) {
+			s.engine.ServeHTTP(rec, req)
+		}
 		var out any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		headers := map[string]string{}

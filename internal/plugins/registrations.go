@@ -28,6 +28,17 @@ type RestRoute struct {
 	re        *regexp.Regexp
 }
 
+// match matches a request path against the route. The namespace must be a whole path segment of
+// the request: the route pattern is plugin-supplied, and a branch such as ".*" in "/x|.*" would
+// otherwise continue the namespace ("va" matching /va-victim/v1/hook) and capture another plugin's
+// or a reserved namespace's requests.
+func (r RestRoute) match(path string) []string {
+	if r.re == nil || !strings.HasPrefix(path, "/"+r.Namespace+"/") {
+		return nil
+	}
+	return r.re.FindStringSubmatch(path)
+}
+
 // Path returns the full route path (namespace + route).
 func (r RestRoute) Path() string { return "/" + r.Namespace + r.Route }
 
@@ -338,7 +349,7 @@ func (rt *Runtime) FindRestRoute(path string) (*Plugin, *RestRoute, map[string]s
 	path = "/" + strings.Trim(path, "/")
 	for _, p := range rt.enabledPlugins() {
 		for _, r := range p.RestRoutes() {
-			m := r.re.FindStringSubmatch(path)
+			m := r.match(path)
 			if m == nil {
 				continue
 			}

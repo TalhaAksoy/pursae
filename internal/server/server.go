@@ -267,7 +267,7 @@ func (s *Server) routes() *gin.Engine {
 				"set it to your proxy's address, or \"none\" (docs: operations/reverse-proxy-and-tls)")
 		}
 	}
-	r.Use(gin.Recovery(), accessLog(), s.requestOrigin(), s.securityHeaders(), s.loadUser(), s.requireInstall(), s.acfgoMiddleware(), s.golylangRequest())
+	r.Use(removeMultipartFiles(), gin.Recovery(), accessLog(), s.requestOrigin(), s.securityHeaders(), s.loadUser(), s.requireInstall(), s.golylangRequest())
 	r.HandleMethodNotAllowed = false
 	r.Use(s.gocdnRewrite()) // GoCDN: media and asset URLs to the CDN (gocdn_rewrite.go)
 
@@ -316,7 +316,9 @@ func (s *Server) routes() *gin.Engine {
 	r.POST("/wp-login", s.login)
 	r.POST("/wp-comments-post", s.commentPost)
 
-	admin := r.Group("/wp-admin", s.requireLogin())
+	// ACF-Go saves acf[...] values behind the same gate as the screen it decorates (requireLogin,
+	// Pursae Security) and after golylangRequest has put the saving user on the request.
+	admin := r.Group("/wp-admin", s.requireLogin(), s.acfgoMiddleware())
 	admin.GET("/", s.dashboard)
 	admin.GET("/wpgo-l10n.js", s.adminL10nScript) // translations of the admin scripts (i18n_adminjs.go)
 	admin.GET("/index", s.dashboard)
@@ -627,6 +629,25 @@ func (s *Server) requireLogin() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		c.Next()
+	}
+}
+
+// removeMultipartFiles deletes the temporary files of a parsed multipart form when the request ends.
+// net/http removes them only through the *http.Request it handed to the handler, but the middlewares
+// replace c.Request with WithContext copies, and the form is parsed (and its spool files recorded) on
+// the copy: without this every file part over MaxMultipartMemory stayed in the temp directory.
+func removeMultipartFiles() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		orig := c.Request
+		defer func() {
+			if f := c.Request.MultipartForm; f != nil {
+				_ = f.RemoveAll()
+			}
+			if f := orig.MultipartForm; f != nil && orig != c.Request {
+				_ = f.RemoveAll()
+			}
+		}()
 		c.Next()
 	}
 }

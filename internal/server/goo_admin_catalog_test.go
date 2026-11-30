@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"mime/multipart"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 
 	"wpgo/internal/store"
 )
@@ -713,5 +716,34 @@ func TestGooCatalogPluginOff(t *testing.T) {
 	}
 	if code, _, _ := get(t, c, base+"/wp-admin/goocommerce?page=attributes"); code != http.StatusNotFound {
 		t.Errorf("attributes while off: %d", code)
+	}
+}
+
+// A pa_* taxonomy name from the URL is not trusted as a label: one that is not an attribute slug is
+// refused, and a label is escaped in the term notice and the Screen Options form.
+func TestGooAttributeTaxonomyLabelNotReflected(t *testing.T) {
+	base, c, srv := gooSite(t)
+	payload := `pa_<details open ontoggle=alert(1)>`
+	code, body, _ := get(t, c, base+"/wp-admin/edit-tags?taxonomy="+url.QueryEscape(payload)+"&post_type=product&message=1")
+	if strings.Contains(body, "<details") {
+		t.Fatalf("reflected: %d", code)
+	}
+	g := gooTestCtx()
+	srv.setScreenOptions(g, screenOptions{PerPageOption: `edit_x"><b>_per_page`, PerPage: 20})
+	if so, _ := g.Get("wpgo.screenOptions"); strings.Contains(fmt.Sprint(so), `"><b>`) {
+		t.Fatalf("screen options: %v", so)
+	}
+	if _, ok := gooTaxLabels(payload); ok {
+		t.Fatal("a pa_ name with markup is a taxonomy")
+	}
+	if _, ok := gooTaxLabels(`pa_x"y`); ok {
+		t.Fatal(`pa_x"y is a taxonomy`)
+	}
+	if _, ok := gooTaxLabels("pa_size"); !ok {
+		t.Fatal("pa_size refused")
+	}
+	n := termNotices(func() *gin.Context { g := gooTestCtx(); g.Request.URL.RawQuery = "message=1"; return g }(), taxLabels{Singular: "<b>x</b>"})
+	if len(n) != 1 || strings.Contains(string(n[0].Message), "<b>") {
+		t.Fatalf("notice: %v", n)
 	}
 }

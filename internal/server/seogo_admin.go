@@ -205,7 +205,7 @@ func (s *Server) seogoAdmin(c *gin.Context) {
 		page, _ := strconv.Atoi(c.Query("paged"))
 		page = max(page, 1)
 		const per = 50
-		rows, total := s.seogoBulkRows(ctx, typ, search, per, page)
+		rows, total := s.seogoBulkRows(ctx, currentUser(c), typ, search, per, page)
 		var links []map[string]string
 		for _, t := range types {
 			label := strings.ToUpper(t[:1]) + t[1:] + "s"
@@ -586,12 +586,27 @@ type seogoBulkRow struct {
 	Noindex                           bool
 }
 
-// seogoBulkRows is one page of the Bulk Editor list (with the total for the pager).
-func (s *Server) seogoBulkRows(ctx context.Context, typ, search string, per, page int) ([]seogoBulkRow, int) {
-	posts, total, _ := s.store.QueryPosts(ctx, store.PostQuery{Types: []string{typ}, Statuses: []string{"publish", "draft", "future", "pending", "private"}, Search: search, PerPage: per, Page: page, OrderBy: "date", Order: "desc"})
+// seogoBulkRows is one page of the Bulk Editor list (with the total for the pager): the posts u may
+// edit, as on the posts list (a viewer without edit_others_posts sees only their own).
+func (s *Server) seogoBulkRows(ctx context.Context, u *store.User, typ, search string, per, page int) ([]seogoBulkRow, int) {
+	q := store.PostQuery{Types: []string{typ}, Statuses: []string{"publish", "draft", "future", "pending", "private"}, Search: search, PerPage: per, Page: page, OrderBy: "date", Order: "desc"}
+	others := "edit_others_posts"
+	if typ == "page" {
+		others = "edit_others_pages"
+	}
+	if u == nil {
+		return nil, 0
+	}
+	if !u.Can(others, nil) {
+		q.AuthorID = u.ID
+	}
+	posts, total, _ := s.store.QueryPosts(ctx, q)
 	lb := s.links(ctx)
 	var out []seogoBulkRow
 	for _, p := range posts {
+		if !u.Can("edit_post", p) {
+			continue // a private post of another user without read/edit rights
+		}
 		sc := &seogoCtx{s: s, ctx: ctx, lb: lb, Kind: s.seogoQueryForPost(ctx, p).Kind, Post: p}
 		r := seogoBulkRow{ID: p.ID, Title: p.Title, URL: lb.Permalink(p), Status: p.Status, SEOTitle: seogoMeta(p.Meta, "title"),
 			Desc: seogoMeta(p.Meta, "description"), Focus: seogoMeta(p.Meta, "focus"), Noindex: seogoMeta(p.Meta, "noindex") == "noindex"}
@@ -1005,6 +1020,12 @@ func (s *Server) seogoToolsPost(c *gin.Context, o *seogoOptions) (string, error)
 		}
 		return "robots.txt saved.", nil
 	case "import_settings":
+		// An import rewrites every screen's settings (Role Manager grants, redirections, feed HTML), not
+		// just the ones seogo_general covers: like Rank Math's, it is the site administrator's.
+		u := currentUser(c)
+		if !u.Can("manage_options", nil) {
+			return "", fmt.Errorf("only administrators may import settings")
+		}
 		raw := c.PostForm("settings_json")
 		if f, _, err := c.Request.FormFile("file"); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(f, 1<<20))
@@ -1014,6 +1035,12 @@ func (s *Server) seogoToolsPost(c *gin.Context, o *seogoOptions) (string, error)
 		in, err := seogoImportOptions(o, raw)
 		if err != nil {
 			return "", err
+		}
+		if !s.seogoCan(u, "seogo_role_manager") {
+			in.Roles = o.clone().Roles
+		}
+		if !u.Can("unfiltered_html", nil) { // the RSS tab's rule: feed items carry them as HTML
+			in.RSSBefore, in.RSSAfter = wp.KsesPost(in.RSSBefore), wp.KsesPost(in.RSSAfter)
 		}
 		if err := s.seogoSave(ctx, in); err != nil {
 			return "", err

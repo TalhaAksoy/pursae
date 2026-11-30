@@ -690,8 +690,13 @@ func (s *Server) gooStripeReturn(c *gin.Context) {
 	switch sid, pid := q.Get("session_id"), q.Get("payment_intent"); {
 	case gooStripeIDOK(sid):
 		sess, err := s.gooStripeCall(ctx, http.MethodGet, "/v1/checkout/sessions/"+sid, url.Values{"expand[]": {"payment_intent.payment_method"}}, "")
-		if err == nil && gxaStr(sess, "client_reference_id") == itoa64(o.ID) {
-			pi = gooJSONMap(sess["payment_intent"])
+		// client_reference_id is only a per-site order id: another store on the same Stripe account has
+		// the same numbers. The session and its PaymentIntent must carry this order's key, as on the
+		// payment_intent branch and the webhook.
+		if err == nil && gxaStr(sess, "client_reference_id") == itoa64(o.ID) && gooStripeIntentIsFor(sess, o) {
+			if p := gooJSONMap(sess["payment_intent"]); p != nil && gooStripeIntentIsFor(p, o) {
+				pi = p
+			}
 		}
 	case gooStripeIDOK(pid):
 		res, err := s.gooStripeCall(ctx, http.MethodGet, "/v1/payment_intents/"+pid, url.Values{"expand[]": {"payment_method"}}, "")

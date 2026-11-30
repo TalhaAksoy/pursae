@@ -490,7 +490,7 @@ func (s *Server) hgFind(ctx context.Context, sc *hgSchema, p *hgReadParams, o hg
 		return nil, 0, err
 	}
 	reg := s.hgReg(ctx)
-	q := &hgQuery{reg: reg, sql: &hgSQL{}, status: p.Status, locale: p.Locale, a: p.Auth}
+	q := &hgQuery{reg: reg, sql: &hgSQL{}, status: p.Status, locale: p.Locale, a: p.Auth, hidesUsers: s.hgHidesUsers(p.Auth)}
 	if p.Locale == "" {
 		q.locale = s.hgDefaultLocale(ctx)
 	}

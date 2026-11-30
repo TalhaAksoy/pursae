@@ -473,7 +473,10 @@ type hgQuery struct {
 	status string  // draft or published
 	locale string  // the requested locale, for localized relation targets
 	a      *hgAuth // the caller (nil: the admin): relation targets must be readable by it
-	depth  int
+	// hidesUsers: the caller may only see accounts that authored published content (hgHidesUsers),
+	// so wp:user filters and sorts match only those (no oracle on hidden accounts).
+	hidesUsers bool
+	depth      int
 	// opDepth bounds the operator nesting ($not, $and, $or) inside one attribute's or one
 	// WordPress column filter, which ops() and table() compile recursively.
 	opDepth int
@@ -779,7 +782,7 @@ func (q *hgQuery) relation(f *hgField, m map[string]any, expr string) (string, e
 		if err != nil {
 			return "", err
 		}
-		return "EXISTS (SELECT 1 FROM users " + a + " WHERE " + a + ".id IN (SELECT (" + ids + ")::bigint) AND " + inner + ")", nil
+		return "EXISTS (SELECT 1 FROM users " + a + " WHERE " + a + ".id IN (SELECT (" + ids + ")::bigint) AND " + q.userVisible(a) + inner + ")", nil
 	}
 	target := q.reg.Get(f.Target)
 	if target == nil {
@@ -1156,4 +1159,13 @@ func hgSearchFilter(sc *hgSchema, q string) map[string]any {
 	}
 	or = append(or, map[string]any{"documentId": map[string]any{"$eq": q}})
 	return map[string]any{"$or": or}
+}
+
+// userVisible is the SQL condition (with a trailing AND, or empty) that keeps a wp:user alias to the
+// accounts the caller may see: authors of published content when accounts are hidden from it.
+func (q *hgQuery) userVisible(a string) string {
+	if !q.hidesUsers {
+		return ""
+	}
+	return "EXISTS (SELECT 1 FROM posts " + a + "p WHERE " + a + "p.author_id = " + a + ".id AND " + a + "p.status = 'publish') AND "
 }

@@ -20,7 +20,7 @@ import (
 
 func TestForumVerificationExpiresAtDeadline(t *testing.T) {
 	sum := sha256.Sum256([]byte("key"))
-	u := &store.User{Meta: map[string]any{forumUMetaVerify: map[string]any{"hash": hex.EncodeToString(sum[:]), "expires": int64(1000)}}}
+	u := &store.User{Email: "a@example.test", Meta: map[string]any{forumUMetaVerify: map[string]any{"hash": hex.EncodeToString(sum[:]), "expires": int64(1000), "email": "a@example.test"}}}
 	for _, tc := range []struct {
 		second int64
 		key    string
@@ -433,9 +433,13 @@ func TestForumGoogleClaims(t *testing.T) {
 	for _, b := range sum {
 		h += string("0123456789abcdef"[b>>4]) + string("0123456789abcdef"[b&15])
 	}
-	u := &store.User{Meta: map[string]any{forumUMetaVerify: map[string]any{"hash": h, "expires": float64(now.Add(time.Hour).Unix())}}}
+	u := &store.User{Email: "A@example.test", Meta: map[string]any{forumUMetaVerify: map[string]any{"hash": h, "expires": float64(now.Add(time.Hour).Unix()), "email": "a@example.test"}}}
 	if !forumCheckVerify(u, key, now) || forumCheckVerify(u, key+"x", now) || forumCheckVerify(u, "", now) || forumCheckVerify(u, key, now.Add(2*time.Hour)) {
 		t.Error("forumCheckVerify")
+	}
+	// The key is bound to the address it was mailed to: after the e-mail changed it proves nothing.
+	if moved := (&store.User{Email: "victim@example.test", Meta: u.Meta}); forumCheckVerify(moved, key, now) {
+		t.Error("forumCheckVerify accepted a key mailed to another address")
 	}
 	for raw, want := range map[string]string{"/forums/t/1/": "/forums/t/1/", "/forums/?a=b": "/forums/?a=b", "//evil": "", "https://x": "", "/\\x": "", "": ""} {
 		if got := forumSafeLocal(raw); got != want {

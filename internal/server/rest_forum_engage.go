@@ -247,7 +247,7 @@ func (s *Server) forumRESTMe(c *gin.Context, _ *restRequest) {
 	out := map[string]any{"logged_in": true, "id": u.ID, "can_post": code == 0, "moderator": u.Can(capForumModerate, nil)}
 	if tid, _ := strconv.ParseInt(c.Query("topic"), 10, 64); tid > 0 {
 		if t, err := s.forumTopicByID(c, tid); err == nil {
-			if _, ferr := s.forumByID(c, t.ForumID); forumTopicVisible(u, t, ferr == nil) {
+			if _, ferr := s.forumByID(c, t.ForumID); s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 				ids := []int64{t.ID}
 				rows, err := s.store.Pool.Query(c, `SELECT id FROM posts WHERE type = 'reply' AND parent_id = $1`, t.ID)
 				if err == nil {
@@ -345,7 +345,7 @@ func (s *Server) forumRESTSubscription(c *gin.Context, r *restRequest) {
 		restErr(c, http.StatusNotFound, "rest_topic_invalid_id", "Invalid topic ID.")
 		return
 	}
-	if _, ferr := s.forumByID(c, t.ForumID); !forumTopicVisible(u, t, ferr == nil) {
+	if _, ferr := s.forumByID(c, t.ForumID); !s.forumTopicReadable(c.Request.Context(), u, t, ferr == nil) {
 		restErr(c, http.StatusNotFound, "rest_topic_invalid_id", "Invalid topic ID.")
 		return
 	}

@@ -27,7 +27,8 @@ passwords, settings or orders.
 ## Way 1: send it from WordPress (recommended)
 
 1. In Pursae, open **Tools › Import › From WordPress** and click **Generate a migration token**.
-   The token is shown once. It works for a single import and expires after 24 hours. On the command
+   The token is shown once. It works for a single import, expires after 24 hours and stops working
+   if the administrator who generated it loses the right to import (demoted or deleted). On the command
    line, `pursae import wordpress-token` does the same.
 2. In WordPress, open **Tools › Move to Pursae**, choose **Send to Pursae**, and enter the Pursae
    address and the token. Click **Move to Pursae**.

@@ -264,7 +264,10 @@ Bookings REST (`wc-bookings/v1`): `GET /products/slots?product_id=&date=` (publi
 - The comments of restricted content are restricted too: non-members do not see them on the page, in the comment feeds, in the Latest Comments block or through `wp/v2/comments`.
 - Restricted content is kept from non-members everywhere it can surface (0.6.3+): ACF fields, footnotes,
   Web Builder field slots, the Latest Posts block, SEO images and sitemaps, GraphQL, and the media API
-  (attachments of restricted posts). Non-members cannot comment on restricted posts.
+  (attachments of restricted posts). Non-members cannot comment on restricted posts. Also (0.6.4+):
+  Pursae Forum topics (a restricted topic answers 404 on the forum page and in `forum/v1`; topic lists
+  omit its text), Web Builder excerpts and preview context, raw `post.content` slots (members-only
+  shortcodes resolved), Web Builder forms on a restricted page (404), and Quick View.
 - The plan form checks that every product, post and term ID exists and has search boxes that add IDs to the fields.
 
 Some payment methods do not support refunds; their cancelled paid bookings get a "refund required" order note.

@@ -574,6 +574,12 @@ func bmgrManifestOf(zr *zip.Reader) (*bmgrManifest, error) {
 		if m.Format < 1 || m.Format > bmgrFormat {
 			return nil, fmt.Errorf("the archive format %d is not supported by this version", m.Format)
 		}
+		// The archive's own category labels are not trusted: a table's part is decided by this
+		// server's catalogue, so a crafted manifest cannot file users or roles under "Media library"
+		// and have them replaced by a restore of that harmless-looking part.
+		for i := range m.Tables {
+			m.Tables[i].Category = bmgrCategoryOf(m.Tables[i].Name)
+		}
 		return &m, nil
 	}
 	return nil, errors.New("manifest.json is missing: this is not a Pursae backup")

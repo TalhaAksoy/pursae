@@ -124,12 +124,18 @@ func gooFormatDecimal(v float64, dp int) string {
 	return strconv.FormatFloat(gooRound(v, dp), 'f', dp, 64)
 }
 
+// gooSepText makes a stored price separator safe inside wc_price()'s HTML: entities such as
+// &nbsp; stay (they are how a non-breaking separator is written), markup characters are escaped.
+func gooSepText(sep string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;").Replace(sep)
+}
+
 // gooNumberFormat is number_format() with the store's separators.
 func (s *Server) gooNumberFormat(v float64, dp int) string {
 	neg := v < 0
 	str := strconv.FormatFloat(math.Abs(gooRound(v, dp)), 'f', dp, 64)
 	intPart, frac, _ := strings.Cut(str, ".")
-	ts := s.gooOptString("price_thousand_sep")
+	ts := gooSepText(s.gooOptString("price_thousand_sep"))
 	var b strings.Builder
 	for i, r := range intPart {
 		if i > 0 && (len(intPart)-i)%3 == 0 {
@@ -139,7 +145,7 @@ func (s *Server) gooNumberFormat(v float64, dp int) string {
 	}
 	out := b.String()
 	if dp > 0 {
-		out += s.gooOptString("price_decimal_sep") + frac
+		out += gooSepText(s.gooOptString("price_decimal_sep")) + frac
 	}
 	if neg {
 		out = "-" + out

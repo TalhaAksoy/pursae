@@ -251,6 +251,10 @@ func (s *Server) saveUser(c *gin.Context, target *store.User) {
 		s.denyNonce(c)
 		return
 	}
+	if !self && !s.actorMayManageUser(c, u, target) { // a delegated user manager cannot manage a higher rank
+		c.String(http.StatusForbidden, "Sorry, you are not allowed to edit this user.")
+		return
+	}
 	back := "/wp-admin/profile?updated=1"
 	if !self {
 		back = "/wp-admin/user-edit?user_id=" + itoa64(target.ID) + "&updated=1"
@@ -290,7 +294,7 @@ func (s *Server) saveUser(c *gin.Context, target *store.User) {
 	if !validEmail(email) {
 		errs = append(errs, "<strong>Error:</strong> Please enter an email address.")
 	} else if !strings.EqualFold(email, target.Email) {
-		if _, taken, _ := s.store.LoginOrEmailTaken(c, "", email); taken {
+		if _, taken, _ := s.store.LoginOrEmailTakenExcept(c, "", email, target.ID); taken {
 			errs = append(errs, "<strong>Error:</strong> The email address is already used.")
 		}
 	}
@@ -431,7 +435,7 @@ func (s *Server) confirmEmailChange(c *gin.Context, u *store.User, hash string) 
 		return false
 	}
 	// The address was free when the change was requested; someone may have registered it since.
-	if _, taken, err := s.store.LoginOrEmailTaken(c, "", ne); err != nil || (taken && !strings.EqualFold(ne, u.Email)) {
+	if _, taken, err := s.store.LoginOrEmailTakenExcept(c, "", ne, u.ID); err != nil || (taken && !strings.EqualFold(ne, u.Email)) {
 		return false
 	}
 	u.Email = ne

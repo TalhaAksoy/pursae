@@ -173,7 +173,7 @@ func (s *Server) pursaeUpdatesRun(c *gin.Context, r *restRequest) {
 			restErr(c, http.StatusBadRequest, "rest_update_failed", err.Error())
 			return
 		}
-		version, err := s.coreUpdate(ctx, target)
+		version, err := s.coreUpdate(ctx, target, "")
 		if err != nil {
 			restErr(c, http.StatusBadRequest, "rest_update_failed", err.Error())
 			return

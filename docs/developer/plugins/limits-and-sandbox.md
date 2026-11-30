@@ -35,7 +35,8 @@ the host chose to give it.
 | Message across the boundary | 8 MiB |
 | Post content | 1 MiB; title 1000, excerpt 10 000, slug 200 characters |
 | REST request / response body | 1 MiB |
-| Storage value, transient value | 1 MiB; keys 256 / 172 characters |
+| Storage value, transient value, option value | 1 MiB; keys 256 / 172 characters |
+| Persisted data per plugin | 10 000 keys and 64 MiB in all, storage keys, live transients and options together |
 | HTTP response body | 1 MiB |
 | Admin notice | 2000 characters |
 | Settings page | 50 fields; labels 200, descriptions 2000 characters |

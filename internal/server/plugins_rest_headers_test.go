@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"testing"
+
+	"wpgo/internal/plugins"
 )
 
 // Plugin REST handlers may set only an allow-list of response headers (and their own X-<Slug>-*).
@@ -30,6 +32,22 @@ func TestPluginRestHeaderAllowed(t *testing.T) {
 	for _, c := range cases {
 		if got := pluginRestHeaderAllowed("shortcode-demo", http.CanonicalHeaderKey(c.k), c.v); got != c.want {
 			t.Errorf("%s: %q = %v, want %v", c.k, c.v, got, c.want)
+		}
+	}
+}
+
+// Every plugin REST content type a browser may render as a document is sandboxed, not only text/html:
+// XHTML served as text/xml or application/xml would otherwise run script in the site origin.
+func TestPluginRestDocumentTypesSandboxed(t *testing.T) {
+	for ct := range plugins.RestContentTypes {
+		want := ct != "text/plain" && ct != "text/csv"
+		if got := pluginRestSandboxed(ct); got != want {
+			t.Errorf("%s: sandboxed=%v, want %v", ct, got, want)
+		}
+	}
+	for _, ct := range []string{"text/xml", "application/xml", "application/rss+xml", "application/atom+xml", "text/html"} {
+		if !pluginRestSandboxed(ct) {
+			t.Errorf("%s is served without the CSP sandbox", ct)
 		}
 	}
 }

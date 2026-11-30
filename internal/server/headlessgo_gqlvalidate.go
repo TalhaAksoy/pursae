@@ -68,12 +68,18 @@ type hgGQLValidator struct {
 	visiting map[string]bool
 	depth    int
 	nodes    int // selections walked, fragments counted at every spread (hgGQLMaxNodes)
+	values   int // argument and variable value nodes walked, every variable reference counted (hgGQLMaxValueNodes)
 }
 
 // hgGQLMaxNodes bounds the selections one operation may expand to. Fragments spread several times
 // at several levels multiply (2 spreads × 30 levels is 2^30 fields from a 1 KB request), so both
 // the validator and the expander count every selection they walk and give up past this.
 const hgGQLMaxNodes = 10000
+
+// hgGQLMaxValueNodes bounds the argument and variable value nodes validation walks. A variable is
+// re-checked at every reference, so references × variable size would otherwise grow without bound
+// within the body cap, before any permission check.
+const hgGQLMaxValueNodes = 200000
 
 const hgGQLTooComplex = "The query is too complex."
 
@@ -312,6 +318,10 @@ func (v *hgGQLValidator) directives(dirs []hgGQLDir) {
 // checked alike (prefix names the variable); scalar values are left to the resolvers, which accept
 // the REST API's spellings (a relation takes an id, a list or {connect, disconnect, set}).
 func (v *hgGQLValidator) value(typ *hgGQLRef, val any, pos int, prefix string) {
+	if v.values++; v.values > hgGQLMaxValueNodes {
+		v.fail(-1, hgGQLTooComplex)
+		return
+	}
 	if name, ok := val.(hgGQLVar); ok {
 		if !v.op.defined[string(name)] {
 			v.fail(pos, "Variable \"$%s\" is not defined.", name)
@@ -398,7 +408,13 @@ func (v *hgGQLValidator) value(typ *hgGQLRef, val any, pos int, prefix string) {
 // hgGQLSuggest names the candidate closest to a misspelled name (at most two edits away).
 func hgGQLSuggest(name string, candidates []string) string {
 	best, bestD := "", 3
+	if len(name) > 64 { // no field name is that long; spare the edit-distance work
+		return ""
+	}
 	for _, c := range candidates {
+		if l := len(c) - len(name); l > 2 || l < -2 { // more than two edits apart
+			continue
+		}
 		if d := hgEditDistance(strings.ToLower(name), strings.ToLower(c)); d < bestD {
 			best, bestD = c, d
 		}

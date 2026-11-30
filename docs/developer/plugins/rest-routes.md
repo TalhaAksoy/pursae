@@ -90,5 +90,6 @@ plugin is active. See also [plugin routes](../rest-api/plugin-routes.md) from th
   (`req.Query` keeps the first).
 - `wpgo.Text(status, contentType, text)` answers with CSV, XML, a feed or HTML instead of JSON. Allowed
   types: `text/plain`, `text/csv`, `text/html`, `text/xml`, `application/xml`, `application/rss+xml`,
-  `application/atom+xml`. Responses are sent with `X-Content-Type-Options: nosniff`; HTML is sandboxed by a
-  `Content-Security-Policy: sandbox` header.
+  `application/atom+xml`. Responses are sent with `X-Content-Type-Options: nosniff`; every type except
+  `text/plain` and `text/csv` (HTML, XML and feeds, which a browser may render as a document) is
+  sandboxed by a `Content-Security-Policy: sandbox` header.

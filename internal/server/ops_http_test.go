@@ -214,6 +214,27 @@ func TestRedactRequestURIPursaeCredentials(t *testing.T) {
 	}
 }
 
+// The hosted-payment and forum links carry their key as k, the maintenance direct-access link is a
+// bare query key and the Pixel feed's token is a path segment: none may reach the access log.
+func TestRedactRequestURIShortKeyBareKeyPathToken(t *testing.T) {
+	for raw, want := range map[string]string{
+		"/wc-api/goo_fakepay/?pay=return&a=ref1&k=wc_order_secret1": "/wc-api/goo_fakepay/?pay=return&a=ref1&k=redacted",
+		"/forums/verify?u=3&k=secretkey":                            "/forums/verify?u=3&k=redacted",
+		"/?maintsecret":                                             "/?redacted",
+		"/pixelgo-feed/feedsecret":                                  "/pixelgo-feed/redacted",
+		"/pixelgo-feed/feedsecret/x?page=2":                         "/pixelgo-feed/redacted/x?page=2",
+		"/shop/?orderby=price":                                      "/shop/?orderby=price",
+	} {
+		u, err := url.ParseRequestURI(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := redactRequestURI(u); got != want {
+			t.Errorf("%q: got %q, want %q", raw, got, want)
+		}
+	}
+}
+
 // A query url.ParseQuery rejects (a bad escape, a semicolon) is still redacted.
 func TestRedactRequestURIMalformedQuery(t *testing.T) {
 	for q, want := range map[string]string{
@@ -221,7 +242,7 @@ func TestRedactRequestURIMalformedQuery(t *testing.T) {
 		"token=abc&a=%zz":        "/x?token=redacted&a=%zz",
 		"a=1;key=abc":            "/x?a=1;key=redacted",
 		"to%6Ben=abc&b=%":        "/x?to%6Ben=redacted&b=%",
-		"%zz=1&_wpnonce=abc&c":   "/x?%zz=1&_wpnonce=redacted&c",
+		"%zz=1&_wpnonce=abc&c":   "/x?%zz=1&_wpnonce=redacted&redacted",
 		"code=abc%zz&state=s%zz": "/x?code=redacted&state=redacted",
 	} {
 		u := &url.URL{Path: "/x", RawQuery: q}

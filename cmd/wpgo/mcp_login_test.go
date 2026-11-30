@@ -161,3 +161,71 @@ func TestMCPLoginNeedsURL(t *testing.T) {
 		t.Error("expected an error without --url")
 	}
 }
+
+// The site's OAuth metadata cannot send the login (code, PKCE verifier, refresh token) or the
+// browser anywhere but the site named by --url, nor put control characters on the terminal.
+func TestMCPLoginMetadataBoundToSite(t *testing.T) {
+	t.Setenv("PURSAE_CONFIG_DIR", t.TempDir())
+	var hits int
+	var mu sync.Mutex
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"client_id":"x"}`))
+	}))
+	defer other.Close()
+	for name, meta := range map[string]func(base string) map[string]string{
+		"other origin": func(base string) map[string]string {
+			return map[string]string{"authorization_endpoint": base + "/a", "token_endpoint": other.URL + "/token", "registration_endpoint": other.URL + "/reg"}
+		},
+		"escape sequence": func(base string) map[string]string {
+			return map[string]string{"authorization_endpoint": base + "/a?\x1b]52;c;eA==\x07", "token_endpoint": base + "/t", "registration_endpoint": base + "/r"}
+		},
+		"file scheme": func(base string) map[string]string {
+			return map[string]string{"authorization_endpoint": "file:///etc/passwd", "token_endpoint": base + "/t", "registration_endpoint": base + "/r"}
+		},
+	} {
+		var ts *httptest.Server
+		ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(meta(ts.URL))
+		}))
+		var errs syncBuf
+		err := runMCPLogin(context.Background(), []string{"--url", ts.URL, "--no-browser"}, &bytes.Buffer{}, &errs)
+		ts.Close()
+		if err == nil {
+			t.Errorf("%s: login accepted the metadata", name)
+		}
+		if strings.ContainsAny(errs.String()+err.Error(), "\x1b\x07") {
+			t.Errorf("%s: control characters reached the terminal", name)
+		}
+	}
+	if hits != 0 {
+		t.Errorf("%d requests reached an origin other than --url", hits)
+	}
+	// A stored token whose endpoint is not on the site is never refreshed there.
+	a := &mcpAuth{tok: &mcpToken{Site: "http://127.0.0.1:1", TokenURL: other.URL + "/token", AccessToken: "a", RefreshToken: "r"}}
+	if err := a.refresh(context.Background(), http.DefaultClient, "a"); err == nil || hits != 0 {
+		t.Errorf("refresh went to another origin: %v hits=%d", err, hits)
+	}
+}
+
+// A registration error from the site is printed without its control characters.
+func TestMCPLoginRegistrationErrorSanitized(t *testing.T) {
+	t.Setenv("PURSAE_CONFIG_DIR", t.TempDir())
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/oauth-authorization-server" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"authorization_endpoint": ts.URL + "/a", "token_endpoint": ts.URL + "/t", "registration_endpoint": ts.URL + "/r"})
+			return
+		}
+		w.WriteHeader(500)
+		_, _ = w.Write([]byte("no\x1b]0;pwned\x07"))
+	}))
+	defer ts.Close()
+	err := runMCPLogin(context.Background(), []string{"--url", ts.URL, "--no-browser"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07") {
+		t.Fatalf("registration error: %q", err)
+	}
+}

@@ -752,6 +752,9 @@ func (q *hgQuery) sortExpr(sc *hgSchema, path []string, col, alias string, depth
 				expr = "lower(" + expr + ")"
 			}
 			cond := a + ".id::text = " + first
+			if table == "users" && q.hidesUsers {
+				cond += " AND " + strings.TrimSuffix(q.userVisible(a), " AND ")
+			}
 			if table == "posts" {
 				cond += " AND " + hgWPPostCond(a, f.Target)
 			} else if tax, ok := hgWPTaxonomy(f.Target); ok {

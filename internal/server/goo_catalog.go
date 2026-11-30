@@ -60,6 +60,9 @@ func (s *Server) gooQueryProducts(ctx context.Context, q gooProductQuery) ([]*go
 		conds = append(conds, "po.status = ANY("+add(q.Status)+")")
 	} else {
 		conds = append(conds, "po.status = 'publish'")
+		// A published variation is public only while its product is: variations keep "publish"
+		// when their parent goes back to draft.
+		conds = append(conds, "(po.type <> 'product_variation' OR EXISTS (SELECT 1 FROM posts pp WHERE pp.id = po.parent_id AND pp.status = 'publish'))")
 	}
 	if len(q.Types) > 0 {
 		conds = append(conds, "coalesce(p.type, 'simple') = ANY("+add(q.Types)+")")

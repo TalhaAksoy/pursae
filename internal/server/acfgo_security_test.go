@@ -312,3 +312,34 @@ func TestACFGoMetaBoxSaveSkipsFieldsOutsideLocationRules(t *testing.T) {
 		t.Fatalf("author set an administrator-only field on their post: sponsored_by = %v", v)
 	}
 }
+
+// ACF values are saved behind the same gate as the edit screen: a session Pursae Security holds
+// (forced password change) stores nothing.
+func TestACFGoSaveBehindSecurityGate(t *testing.T) {
+	base, c, srv := asStart(t)
+	ctx := context.Background()
+	acfgoActivate(t, c, base)
+	acfgoSaveGroupForm(t, c, base, 0, map[string]any{"title": "Gate", "location": []any{[]any{map[string]any{"param": "post_type", "operator": "==", "value": "post"}}},
+		"fields": []any{map[string]any{"key": "field_gate", "label": "Gate", "name": "gate", "type": "text"}}})
+	if err := srv.settings.Set(ctx, map[string]any{"classic-editor-replace": "classic"}); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := srv.store.UserByLoginOrEmail(ctx, "admin")
+	p := &store.Post{Type: "post", Title: "Gate original", Status: "publish", AuthorID: admin.ID, Meta: map[string]any{}}
+	if err := srv.store.InsertPost(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := get(t, c, base+"/wp-admin/post?post="+itoa64(p.ID)+"&action=edit&classic-editor")
+	nonce := acfgoFormNonce(body)
+	if _, err := srv.store.Pool.Exec(ctx, `UPDATE users SET meta = meta || '{"adminsec_force_password": true}' WHERE login = 'admin'`); err != nil {
+		t.Fatal(err)
+	}
+	code, _, loc := post(t, c, base+"/wp-admin/post", url.Values{"post_ID": {itoa64(p.ID)}, "post_title": {"Gate original"}, "_wpnonce": {nonce},
+		"post_status": {"publish"}, "acf[field_gate]": {"GATED"}})
+	if code != http.StatusFound || loc != asProfileGateURL {
+		t.Fatalf("not gated: %d %s", code, loc)
+	}
+	if got, _ := srv.store.GetPost(ctx, p.ID); got.Meta["gate"] != nil {
+		t.Fatalf("a gated session stored an ACF value: %v", got.Meta["gate"])
+	}
+}

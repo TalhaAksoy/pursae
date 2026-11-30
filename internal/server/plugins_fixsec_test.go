@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -105,5 +106,40 @@ func TestPluginKeysOperatorLock(t *testing.T) {
 	t.Setenv("PURSAE_PLUGIN_KEYS_LOCKED", "")
 	if pluginKeysLocked() {
 		t.Error("locked by default")
+	}
+}
+
+// Transients and options count against the same per-plugin quota as storage, and one option value
+// is capped.
+func TestPluginQuotaCoversTransientsAndOptions(t *testing.T) {
+	ts, c, srv := testServerBuilderOff(t)
+	installAndLogin(t, ts, c)
+	installDemo(t, srv)
+	ctx := context.Background()
+	h := &pluginHost{s: srv}
+	oldKeys, oldBytes := pluginStorageMaxKeys, pluginStorageMaxBytes
+	t.Cleanup(func() { pluginStorageMaxKeys, pluginStorageMaxBytes = oldKeys, oldBytes })
+	pluginStorageMaxKeys, pluginStorageMaxBytes = 3, 1<<30
+	if err := h.StorageSet(ctx, "shortcode-demo", "a", "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.TransientSet(ctx, "shortcode-demo", "t1", json.RawMessage(`"v"`), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UpdateOption(ctx, "shortcode-demo", "shortcode_demo_o1", "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.TransientSet(ctx, "shortcode-demo", "t2", json.RawMessage(`"v"`), 0); err == nil || !strings.Contains(err.Error(), "quota") {
+		t.Fatalf("4th key as a transient: %v", err)
+	}
+	if err := h.UpdateOption(ctx, "shortcode-demo", "shortcode_demo_o2", "v"); err == nil || !strings.Contains(err.Error(), "quota") {
+		t.Fatalf("4th key as an option: %v", err)
+	}
+	if err := h.TransientSet(ctx, "shortcode-demo", "t1", json.RawMessage(`"w"`), 0); err != nil {
+		t.Fatalf("overwriting a transient at the limit: %v", err)
+	}
+	pluginStorageMaxKeys = 100
+	if err := h.UpdateOption(ctx, "shortcode-demo", "shortcode_demo_big", strings.Repeat("x", 2<<20)); err == nil {
+		t.Fatal("a 2 MiB option was accepted")
 	}
 }

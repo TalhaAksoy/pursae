@@ -74,12 +74,28 @@ type gooSession struct {
 	dirty bool
 	isNew bool
 	user  int64
+	// fromCookie: a guest session named by the browser's cookie (not by a signed Cart-Token), which
+	// is re-keyed when it places an order.
+	fromCookie bool
+	oldKey     string // the key a re-keyed session leaves behind, deleted on save
 }
 
 func gooRandomKey(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)[:n]
+}
+
+// gooRekeyGuest moves a cookie guest session to a fresh random key (the old row is deleted on save):
+// done when it places an order, so a key known to anyone else stops naming the checkout data.
+func (sess *gooSession) gooRekeyGuest() {
+	if sess == nil || sess.user != 0 || !sess.fromCookie {
+		return
+	}
+	if sess.oldKey == "" {
+		sess.oldKey = sess.Key
+	}
+	sess.Key, sess.dirty = gooRandomKey(32), true
 }
 
 // gooSessionFor returns the request's session, loading or starting it once per request.
@@ -144,9 +160,11 @@ func (s *Server) gooSessionFor(c *gin.Context) *gooSession {
 			sess.dirty = true
 		}
 	} else if guestKey != "" {
-		sess.Key = guestKey
+		sess.Key, sess.fromCookie = guestKey, true
 		if !s.gooLoadSession(ctx, sess) {
-			sess.isNew = true
+			// A key this site never issued (or one long expired) is not adopted: a cookie planted in
+			// the visitor's browser would otherwise name a session the planter can read too.
+			sess.Key, sess.isNew = gooRandomKey(32), true
 		}
 	} else {
 		sess.Key, sess.isNew = gooRandomKey(32), true
@@ -252,6 +270,12 @@ func (s *Server) gooSaveSession(c *gin.Context) {
 		sess.Data.OrderAwaitingPayment == 0 && len(sess.Data.Extra) == 0 && !sess.Data.Customer.CalculatedShip
 	ctx := c.Request.Context()
 	secure := s.httpsRequest(c.Request)
+	if sess.oldKey != "" { // a re-keyed guest session: the old key names nothing any more
+		if _, err := s.store.Pool.Exec(ctx, `DELETE FROM goo_sessions WHERE session_key = $1`, sess.oldKey); err != nil {
+			slog.Warn("goocommerce: session delete", "err", err)
+		}
+		sess.oldKey = ""
+	}
 	if empty && sess.user == 0 {
 		if !sess.isNew {
 			if _, err := s.store.Pool.Exec(ctx, `DELETE FROM goo_sessions WHERE session_key = $1`, sess.Key); err != nil {

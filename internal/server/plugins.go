@@ -486,8 +486,22 @@ func (h *pluginHost) UpdateOption(ctx context.Context, plugin, name string, valu
 	if !pluginOptionAllowed(plugin, name) {
 		return fmt.Errorf("plugins may only write their own options (%q or %q) and never a core option", strings.ReplaceAll(plugin, "-", "_")+"_*", plugins.SettingsOptionPrefix(plugin)+"*")
 	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if len(raw) > pluginOptionMaxValue {
+		return fmt.Errorf("option value exceeds %d bytes", pluginOptionMaxValue)
+	}
+	if err := h.pluginQuotaCheck(ctx, plugin, "s", pluginOptionKey(plugin, name), int64(len(raw))); err != nil {
+		return err
+	}
 	return h.s.settings.Set(ctx, map[string]any{pluginOptionKey(plugin, name): value})
 }
+
+// pluginOptionMaxValue caps one plugin option (options are autoloaded into every instance's
+// settings cache), like one storage value or transient.
+const pluginOptionMaxValue = 1 << 20
 
 // pluginOptionAllowed reports whether plugin may write the option name. Writes are stored in the
 // plugin's namespace (pluginOptionKey), so they can no longer reach a core option; names that look
@@ -637,20 +651,35 @@ var (
 	pluginStorageMaxBytes = int64(64 << 20)
 )
 
-func (h *pluginHost) StorageSet(ctx context.Context, plugin, key, value string) error {
-	raw, _ := json.Marshal(value)
+// pluginQuotaCheck applies the per-plugin persistence quota to a write of size bytes to one key.
+// The quota covers everything a plugin persists: its storage keys (plugin_data), its live transients
+// and its options (wasm:<slug>:*), so no channel is a way around the others' limit. kind is "d"
+// (storage), "t" (transient) or "s" (option); key is the full row key of that table.
+func (h *pluginHost) pluginQuotaCheck(ctx context.Context, plugin, kind, key string, size int64) error {
 	var keys, total, old int64
 	var exists bool
-	if err := h.s.store.Pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(octet_length(d.value::text)), 0),
-		COALESCE(bool_or(d.key = $2), false), COALESCE(sum(octet_length(d.value::text)) FILTER (WHERE d.key = $2), 0)
-		FROM plugin_data d JOIN plugins p ON p.id = d.plugin_id WHERE p.slug = $1`, plugin, key).Scan(&keys, &total, &exists, &old); err != nil {
+	if err := h.s.store.Pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(n), 0), COALESCE(bool_or(k = $4), false),
+		COALESCE(sum(n) FILTER (WHERE k = $4), 0) FROM (
+			SELECT 'd:' || d.key AS k, octet_length(d.value::text) AS n FROM plugin_data d JOIN plugins p ON p.id = d.plugin_id WHERE p.slug = $1
+			UNION ALL SELECT 't:' || key, octet_length(value::text) FROM transients
+				WHERE left(key, length($2)) = $2 AND (expires_at IS NULL OR expires_at > now())
+			UNION ALL SELECT 's:' || key, octet_length(value::text) FROM settings WHERE left(key, length($3)) = $3) x`,
+		plugin, transientKey(plugin, ""), pluginOptionKey(plugin, ""), kind+":"+key).Scan(&keys, &total, &exists, &old); err != nil {
 		return err
 	}
 	if !exists && keys >= int64(pluginStorageMaxKeys) {
 		return fmt.Errorf("storage quota exceeded: at most %d keys per plugin (delete unused keys first)", pluginStorageMaxKeys)
 	}
-	if total-old+int64(len(raw)) > pluginStorageMaxBytes {
+	if total-old+size > pluginStorageMaxBytes {
 		return fmt.Errorf("storage quota exceeded: at most %d MiB of data per plugin (delete unused keys first)", pluginStorageMaxBytes>>20)
+	}
+	return nil
+}
+
+func (h *pluginHost) StorageSet(ctx context.Context, plugin, key, value string) error {
+	raw, _ := json.Marshal(value)
+	if err := h.pluginQuotaCheck(ctx, plugin, "d", key, int64(len(raw))); err != nil {
+		return err
 	}
 	_, err := h.s.store.Pool.Exec(ctx, `INSERT INTO plugin_data (plugin_id, key, value) SELECT id, $2, $3::jsonb FROM plugins WHERE slug = $1
 		ON CONFLICT (plugin_id, key) DO UPDATE SET value = EXCLUDED.value`, plugin, key, raw)

@@ -84,6 +84,16 @@ func (s *Server) gocdnItemByPath(ctx context.Context, p string) *gocdnItem {
 	return m[p]
 }
 
+// gocdnLiveItemByPath is gocdnItemByPath for delivery: only a row of a live attachment. A detached
+// row (media_id NULL) is a deleted attachment whose object delete is pending or failed: it never
+// authorises a read (housekeeping and retries use gocdnItemByPath).
+func (s *Server) gocdnLiveItemByPath(ctx context.Context, p string) *gocdnItem {
+	if it := s.gocdnItemByPath(ctx, p); it != nil && it.MediaID != 0 {
+		return it
+	}
+	return nil
+}
+
 func (s *Server) gocdnItemsForMedia(ctx context.Context, id int64) ([]*gocdnItem, error) {
 	rows, err := s.store.Pool.Query(ctx, `SELECT `+gocdnItemCols+` FROM gocdn_items WHERE media_id = $1 ORDER BY id`, id)
 	if err != nil {
