@@ -10,6 +10,53 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-01
+
+### Security
+
+Fixes for the issues in GHSA-pgg7-mfmr-c89v, GHSA-x427-mg23-8r2h, GHSA-ppmp-246w-386q, GHSA-459h-vgc9-9g7j,
+GHSA-rjxv-86wp-8p4j and GHSA-37gw-p263-5mqj. Upgrade every site.
+
+- Stored and reflected script: store text settings and price separators, product stock status, attribute taxonomy
+  names in wp-admin, Contact Form templates (without `unfiltered_html`), the cookie policy URL on every save path
+  and the SEO RSS footer are validated or escaped; the cookie, pixel and forum scripts read only their own
+  configuration element.
+- The MCP `rest_request` tool refuses raw spaces, control characters and `#` in the path.
+- Permissions: GraphQL `create` cannot publish without update rights; saving a Headless type without draft &
+  publish needs `publish_posts`; webhooks stop when their owner loses `manage_woocommerce`; a revoked token ends
+  open GraphQL WebSockets; translations, string deletion, SEO settings import and flipbook embeds check the
+  caller's rights; a user manager without `manage_options` cannot change, delete or mint passwords for a
+  higher-ranked user.
+- Sign-in: the store, forum and second-factor sign-in forms refuse cross-site `POST`s; adding a second factor
+  needs the current password; a remembered device does not replace a required passkey; logins and e-mail
+  addresses share one namespace; forum e-mail confirmation is bound to the mailed address; an unknown store guest
+  session cookie gets a fresh key, re-keyed when the order is placed; a Stripe Checkout return must match the
+  order key.
+- Visibility: Memberships restrictions apply to forum topics, Quick View, Web Builder excerpts, raw content slots
+  and forms; draft products' variations, non-public post types in the Query Loop block, held comments in the
+  Comments block, other users' private/draft posts in SEO screens and Headless user relation filters are no longer
+  exposed; CDN image variants and detached storage rows stop serving after delete or make-private; sitemaps,
+  `/embed/` pages and post lists are purged from the page cache when a post changes.
+- Trust boundaries: backup restore decides tables itself and keeps its option keep-list; WP to Pursae refuses
+  sparse tar entries and a token whose issuer can no longer import; the demo store import no longer turns on the
+  Test payments gateway; a revoked Manager key list is compiled in; core self-update installs only the approved
+  version; Wasm plugin routes stay in their namespace, non-text responses get the CSP sandbox, and transients and
+  options count toward the plugin quota; ownerless scheduled jobs run only core callbacks; `pursae mcp login`
+  needs OAuth endpoints on the site's own origin and cleans site text before printing it.
+- Limits: the anonymous 32 MB body cap cannot be skipped with a junk `Authorization` header or query parameter;
+  multipart temp files are removed after each request; GraphQL validation, XLIFF import, the image editor, Web
+  Builder server rendering and `batch/v1` items (which now pass the firewall and drop method overrides) are
+  bounded; access logs redact `k=`, bare query keys and feed tokens.
+
+### Changed
+
+- Adding an authenticator app on the Security screen asks for the current password.
+- `pursae mcp login` refuses a site whose OAuth metadata names another origin (for example `www.` vs the bare
+  domain): log in with the URL the site itself uses.
+- Members-only forum topics answer 404 to non-members.
+- Sites that imported a theme's demo store before 0.6.4 keep the Test payments gateway on until it is switched off
+  in Pursae Commerce › Settings › Payments.
+
 ## [0.6.3] - 2026-11-28
 
 ### Security
