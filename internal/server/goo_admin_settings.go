@@ -247,7 +247,26 @@ func (s *Server) gooSettingsPost(c *gin.Context, t *gooTab, section string) {
 			return
 		}
 	}
-	vals := s.gooReadFields(c, gooSectionFields(t, section), gooOptName)
+	fields := gooSectionFields(t, section)
+	vals := s.gooReadFields(c, fields, gooOptName)
+	// The price separators are checked as posted, before the section is written: one refused value
+	// keeps the whole section as it was. The check is by character, so a value gooCleanText would
+	// strip is refused as well. A value that equals the stored one is accepted and kept as stored: a
+	// legacy or imported separator must not block the save of the section.
+	for _, id := range []string{"price_thousand_sep", "price_decimal_sep"} {
+		raw, ok := c.GetPostForm(gooOptName(id))
+		if !ok {
+			continue
+		}
+		if raw == s.gooOptString(id) {
+			vals[id] = raw
+			continue
+		}
+		if !gooPriceSepValueValid(id, raw) {
+			gooRedirect(c, back, "", gooPriceSepMsg(id))
+			return
+		}
+	}
 	if err := s.gooSetOpts(ctx, vals); err != nil {
 		gooRedirect(c, back, "", err.Error())
 		return
@@ -614,7 +633,12 @@ func (s *Server) gooReadFields(c *gin.Context, fields []gooField, nameOf func(st
 			if _, ok := c.GetPostForm(name); !ok {
 				continue
 			}
-			out[f.ID] = gooCleanText(currentUser(c), f.Type, strings.TrimSpace(c.PostForm(name)))
+			raw := c.PostForm(name)
+			// A space-like price separator is a separator: keep the character the user typed.
+			if f.ID != "price_thousand_sep" && f.ID != "price_decimal_sep" {
+				raw = strings.TrimSpace(raw)
+			}
+			out[f.ID] = gooCleanText(currentUser(c), f.Type, raw)
 		}
 	}
 	return out

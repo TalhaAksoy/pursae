@@ -154,9 +154,12 @@ func gooValidateDemo(raw json.RawMessage, media []demoMedia) []string {
 			bad("%s %q is not a media item of the demo", at, id)
 		}
 	}
-	for k := range d.Settings {
+	for k, v := range d.Settings {
 		if !gooDemoSettings[k] {
 			bad("settings.%s may not be set", k)
+		}
+		if (k == "price_thousand_sep" || k == "price_decimal_sep") && !gooPriceSepValueValid(k, gooStr(v)) {
+			bad("settings.%s is not a plain separator", k)
 		}
 	}
 	cats := map[string]bool{}
@@ -257,6 +260,13 @@ func (s *Server) gooImportDemo(ctx context.Context, uid int64, slug string, raw 
 	var d gooDemo
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return 0, err
+	}
+	// A refused separator stops the import before anything is written (gooValidateDemo checks the
+	// same rule, but this function is called directly too).
+	for k, v := range d.Settings {
+		if (k == "price_thousand_sep" || k == "price_decimal_sep") && !gooPriceSepValueValid(k, gooStr(v)) {
+			return 0, fmt.Errorf("goocommerce.settings.%s is not a plain separator", k)
+		}
 	}
 	mark := func(ref string) map[string]any { return map[string]any{demoMetaKey: slug, demoMetaRef: ref} }
 	// The store: on, with its pages.

@@ -16,6 +16,11 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   separators as typed (an apostrophe thousand separator prints `1'234.50` instead of `1&#39;234.50`), which
   also leaves the admin products list with a single escape. The storefront sale and range texts and the coupon
   spend messages keep the price exactly as they showed it before.
+- Price separators are checked when they are saved: the wc/v3 settings routes, the settings form and a theme
+  demo accept only up to three grouping characters for the thousand separator (or a space written as an HTML
+  entity such as `&nbsp;`) and a non-empty decimal separator, and the settings form stores a space-like
+  separator as the character the store owner typed. A separator that is already stored is accepted unchanged,
+  so a site with a legacy value can still save its settings.
 
 ## [0.6.5] - 2026-12-01
 
