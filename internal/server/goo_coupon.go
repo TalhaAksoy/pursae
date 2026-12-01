@@ -200,10 +200,10 @@ func (s *Server) gooValidateCoupon(ctx context.Context, c *gooCoupon, cart *gooC
 	}
 	subtotal := cart.displayedSubtotal()
 	if c.MinimumAmount != nil && *c.MinimumAmount > 0 && subtotal < *c.MinimumAmount {
-		return gooCouponErr("The minimum spend for this coupon is %s.", s.gooPricePlain(*c.MinimumAmount, s.gooCurrency()))
+		return gooCouponErr("The minimum spend for this coupon is %s.", gooSepText(s.gooPricePlain(*c.MinimumAmount, s.gooCurrency())))
 	}
 	if c.MaximumAmount != nil && *c.MaximumAmount > 0 && subtotal > *c.MaximumAmount {
-		return gooCouponErr("The maximum spend for this coupon is %s.", s.gooPricePlain(*c.MaximumAmount, s.gooCurrency()))
+		return gooCouponErr("The maximum spend for this coupon is %s.", gooSepText(s.gooPricePlain(*c.MaximumAmount, s.gooCurrency())))
 	}
 	// Product and category restrictions.
 	if len(c.ProductIDs) > 0 || len(c.ProductCategories) > 0 {

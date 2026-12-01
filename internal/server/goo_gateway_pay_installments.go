@@ -390,6 +390,8 @@ func (g *gooPayGateway) installmentSelect(s *Server, c *gin.Context) string {
 		ok    bool
 	}
 	var opts []opt
+	// The label is escaped where it is written; decoding here keeps a separator stored as an entity
+	// (&nbsp;) a single non-breaking space character.
 	price := func(v float64, cur string) string { return html.UnescapeString(s.gooPricePlain(v, cur)) }
 	label := func(n int, total float64, cur string) string {
 		return fmt.Sprintf("%d × %s = %s", n, price(gooRound(total/float64(n), s.gooDecimals()), cur), price(total, cur))

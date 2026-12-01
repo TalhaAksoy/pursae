@@ -124,18 +124,19 @@ func gooFormatDecimal(v float64, dp int) string {
 	return strconv.FormatFloat(gooRound(v, dp), 'f', dp, 64)
 }
 
-// gooSepText makes a stored price separator safe inside wc_price()'s HTML: entities such as
-// &nbsp; stay (they are how a non-breaking separator is written), markup characters are escaped.
-func gooSepText(sep string) string {
-	return strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;").Replace(sep)
+// gooSepText escapes a plain price for markup: entities such as &nbsp; stay (they are how a
+// non-breaking separator is written), the markup characters are escaped. The plain-text formatter
+// does not use it: e-mails, PDFs and CSV carry the separators as stored.
+func gooSepText(v string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;").Replace(v)
 }
 
-// gooNumberFormat is number_format() with the store's separators.
+// gooNumberFormat is number_format() with the store's separators: plain text.
 func (s *Server) gooNumberFormat(v float64, dp int) string {
 	neg := v < 0
 	str := strconv.FormatFloat(math.Abs(gooRound(v, dp)), 'f', dp, 64)
 	intPart, frac, _ := strings.Cut(str, ".")
-	ts := gooSepText(s.gooOptString("price_thousand_sep"))
+	ts := s.gooOptString("price_thousand_sep")
 	var b strings.Builder
 	for i, r := range intPart {
 		if i > 0 && (len(intPart)-i)%3 == 0 {
@@ -145,7 +146,7 @@ func (s *Server) gooNumberFormat(v float64, dp int) string {
 	}
 	out := b.String()
 	if dp > 0 {
-		out += gooSepText(s.gooOptString("price_decimal_sep")) + frac
+		out += s.gooOptString("price_decimal_sep") + frac
 	}
 	if neg {
 		out = "-" + out
@@ -174,7 +175,7 @@ func (s *Server) gooPrice(v float64) template.HTML {
 // gooPriceIn is wc_price() with an explicit currency (orders keep theirs).
 func (s *Server) gooPriceIn(v float64, currency string) template.HTML {
 	neg := v < 0
-	num := s.gooNumberFormat(math.Abs(v), s.gooDecimals())
+	num := gooSepText(s.gooNumberFormat(math.Abs(v), s.gooDecimals()))
 	sym := `<span class="woocommerce-Price-currencySymbol">` + gooCurrencySymbol(currency) + `</span>`
 	f := s.gooPriceFormat()
 	f = strings.Replace(f, "%1$s", sym, 1)
