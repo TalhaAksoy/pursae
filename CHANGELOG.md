@@ -12,6 +12,9 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- Pursae Contact Form: a form template saved by a user without `unfiltered_html` keeps its `<label>`,
+  `<legend>` and `<fieldset>` elements again (0.6.4 filtered templates like post content, which dropped
+  them, so published forms lost their field labels).
 - The price formatter is plain text again: e-mails, PDFs, order notes and CSV exports show the store's
   separators as typed (an apostrophe thousand separator prints `1'234.50` instead of `1&#39;234.50`), which
   also leaves the admin products list with a single escape. The storefront sale and range texts and the coupon
@@ -21,6 +24,9 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   entity such as `&nbsp;`) and a non-empty decimal separator, and the settings form stores a space-like
   separator as the character the store owner typed. A separator that is already stored is accepted unchanged,
   so a site with a legacy value can still save its settings.
+- The wc/v3 product and variation writes refuse an empty or null `stock_status` with `rest_invalid_param`
+  instead of storing it and turning it into `instock` on save; a client that wants to keep the value omits the
+  field. Batch items carry the same error for the affected product.
 
 ## [0.6.5] - 2026-12-01
 

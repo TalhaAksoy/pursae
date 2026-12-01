@@ -392,6 +392,15 @@ func (s *Server) gooV3ApplyProduct(c *gin.Context, p *gooProduct, b map[string]a
 		}
 		p.Status = st
 	}
+	// The stock status is an enum as well: an empty or unknown value is refused rather than stored
+	// and normalised, so a body that omits the field is the way to leave it alone.
+	if v, ok := b["stock_status"]; ok {
+		st := gooStr(v)
+		if gooStockLabels[st] == "" {
+			return nil, nil, false, false, gooErr(400, "rest_invalid_param", "Invalid parameter(s): stock_status")
+		}
+		p.StockStatus = st
+	}
 	if v, ok := b["featured"]; ok {
 		p.Featured = gooBool(v)
 	}
@@ -464,12 +473,8 @@ func (s *Server) gooV3ApplyProduct(c *gin.Context, p *gooProduct, b map[string]a
 	if v, ok := b["download_expiry"]; ok {
 		p.DownloadExpiry = int(gooInt(v))
 	}
-	if v, ok := b["stock_status"]; ok && gooStr(v) != "" && gooStockLabels[gooStr(v)] == "" {
-		aerr = gooErr(400, "rest_invalid_param", "Invalid parameter(s): stock_status")
-		return
-	}
 	strs := map[string]*string{"external_url": &p.ProductURL, "button_text": &p.ButtonText, "tax_status": &p.TaxStatus, "tax_class": &p.TaxClass,
-		"stock_status": &p.StockStatus, "backorders": &p.Backorders, "weight": &p.Weight, "purchase_note": &p.PurchaseNote}
+		"backorders": &p.Backorders, "weight": &p.Weight, "purchase_note": &p.PurchaseNote}
 	for k, dst := range strs {
 		if v, ok := b[k]; ok {
 			*dst = gooStr(v)
