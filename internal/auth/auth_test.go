@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +101,18 @@ func TestCheckPasswordRejectsInvalidArgonParameters(t *testing.T) {
 		if ok, err := CheckPassword("pw", bad); ok || err == nil {
 			t.Errorf("invalid hash: got %v, %v; want false and error", ok, err)
 		}
+	}
+}
+
+// argonSlots gives one argon2id computation per argonThreads cores: more slots add no throughput,
+// only 64 MiB of peak memory each.
+func TestArgonSlots(t *testing.T) {
+	for procs, want := range map[int]int{1: 1, 2: 1, 3: 1, 4: 2, 8: 4, 32: 16} {
+		if got := argonSlots(procs); got != want {
+			t.Errorf("argonSlots(%d) = %d, want %d", procs, got, want)
+		}
+	}
+	if cap(argonSem) != argonSlots(runtime.GOMAXPROCS(0)) {
+		t.Errorf("argonSem holds %d slots, want argonSlots(GOMAXPROCS)", cap(argonSem))
 	}
 }

@@ -28,7 +28,16 @@ const (
 
 // argonSem bounds how many argon2id computations run at once. Each one takes argonMemory (64 MiB), so
 // without a bound a burst of logins or Basic-auth REST requests could exhaust memory and CPU.
-var argonSem = make(chan struct{}, 2*runtime.NumCPU())
+//
+// One computation keeps argonThreads cores busy, so GOMAXPROCS/argonThreads slots already use every
+// core the process may run on: more slots add no throughput, only 64 MiB each (a burst of 32 logins
+// took the same time with 2×NumCPU slots and with this bound, at a third of the peak heap). GOMAXPROCS
+// follows a container's CPU limit, which NumCPU (the host's cores) does not.
+var argonSem = make(chan struct{}, argonSlots(runtime.GOMAXPROCS(0)))
+
+// argonSlots is argonSem's size for procs usable cores: one argon2id computation per argonThreads cores,
+// at least one.
+func argonSlots(procs int) int { return max(1, procs/argonThreads) }
 
 // argonIDKey is argon2.IDKey run under argonSem; it gives up when ctx ends while waiting for a slot.
 func argonIDKey(ctx context.Context, password, salt []byte, t, mem uint32, p uint8, keyLen uint32) ([]byte, error) {
