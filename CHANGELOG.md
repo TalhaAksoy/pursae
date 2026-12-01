@@ -10,6 +10,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Changed
+
+- **Sign-in bursts use far less memory.** Pursae runs at most one password check per two usable CPU cores at
+  a time (it was two per host core), and it now counts the CPU limit of a container instead of the host's
+  cores. Each check needs 64 MiB, so a burst of 48 sign-ins on a 2-CPU server peaks at about 335 MB instead
+  of about 800 MB; sign-ins finish just as fast. Password strength is unchanged.
+
 ### Fixed
 
 - Pursae Contact Form: a form template saved by a user without `unfiltered_html` keeps its `<label>`,
