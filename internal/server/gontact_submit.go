@@ -996,9 +996,11 @@ var (
 // gfTagMarkRe matches a form tag ([text* your-name "x"], [/group]) in a form template.
 var gfTagMarkRe = regexp.MustCompile(`\[[^\[\]<>]*\]`)
 
-// gontactKsesForm filters a form template like post content (wp_filter_post_kses) when its author
-// lacks unfiltered_html: the template is printed as markup on every page that shows the form. The
-// form tags are held out of the pass, because KSES would encode their quotes and break them.
+// gontactKsesForm filters a form template when its author lacks unfiltered_html: the template is
+// printed as markup on every page that shows the form. It uses the Contact form template policy
+// (post content plus the attribute-less label, legend and fieldset a template wraps its fields in),
+// not the post policy, which would drop them. The form tags are held out of the pass, because KSES
+// would encode their quotes and break them.
 func gontactKsesForm(u *store.User, form string) string {
 	if !strings.Contains(form, "<") || (u != nil && u.Can("unfiltered_html", nil)) {
 		return form
@@ -1008,7 +1010,7 @@ func gontactKsesForm(u *store.User, form string) string {
 		tags = append(tags, t)
 		return "__gftag_" + strconv.Itoa(len(tags)-1) + "__"
 	})
-	out := wp.KsesPost(held)
+	out := wp.KsesGontactForm(held)
 	for i := len(tags) - 1; i >= 0; i-- {
 		out = strings.Replace(out, "__gftag_"+strconv.Itoa(i)+"__", tags[i], 1)
 	}

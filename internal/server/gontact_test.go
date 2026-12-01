@@ -555,3 +555,66 @@ func TestGontactTemplateKsesWithoutUnfilteredHTML(t *testing.T) {
 		t.Fatal("administrator's markup changed")
 	}
 }
+
+// A contact form template saved by someone without unfiltered_html keeps the inert markup it
+// needs: the labels wrapping every field and the submit line reach the published page unchanged.
+// An administrator's copy is stored byte for byte.
+func TestGontactDefaultTemplateKeepsFieldLabels(t *testing.T) {
+	base, c, srv := gontactSetup(t, true)
+	ctx := context.Background()
+	id := asCreateUser(t, srv, "labelled", "editor", asStrongPass)
+	if err := srv.store.SetUserCapExceptions(ctx, id, map[string]string{"publish_pages": "allow", "unfiltered_html": "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	ed := asNewClient()
+	if code, _, _ := asLogin(t, ed, base, "/wp-login", "labelled", asStrongPass); code != http.StatusFound {
+		t.Fatalf("login: %d", code)
+	}
+	save := func(c *http.Client, title string) *gfForm {
+		t.Helper()
+		_, body, _ := get(t, c, base+"/wp-admin/admin?page=wpcf7-new")
+		code, _, loc := post(t, c, base+"/wp-admin/admin?page=wpcf7-new", url.Values{"_wpnonce": {formNonce(t, body)}, "action": {"save"},
+			"post_ID": {"-1"}, "post_title": {title}, "wpcf7-form": {gfDefaultFormTemplate}, "wpcf7-mail[recipient]": {"a@example.org"}})
+		if code != http.StatusFound || !strings.Contains(loc, "message=created") {
+			t.Fatalf("create form: %d %s", code, loc)
+		}
+		fid, _ := strconv.ParseInt(regexp.MustCompile(`post=(\d+)`).FindStringSubmatch(loc)[1], 10, 64)
+		f, err := srv.gontactForm(ctx, fid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := srv.store.GetPost(ctx, fid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Form != p.Content {
+			t.Fatalf("stored _form %q and post content %q differ", f.Form, p.Content)
+		}
+		return f
+	}
+
+	f := save(ed, "Labelled")
+	if n := strings.Count(f.Form, "<label>"); n != 4 {
+		t.Fatalf("%d opening labels in %q", n, f.Form)
+	}
+	for _, want := range []string{"</label>", `[submit "Submit"]`} {
+		if !strings.Contains(f.Form, want) {
+			t.Fatalf("stored form lacks %q: %q", want, f.Form)
+		}
+	}
+
+	// The published page carries the same labels and the submit value as written.
+	_, link := gontactPage(t, srv, f.Shortcode())
+	_, page, _ := get(t, anonClient(), link)
+	if !strings.Contains(page, "<label>") || strings.Count(page, "<label>") < 4 {
+		t.Fatalf("published page lost the labels:\n%s", page)
+	}
+	if !strings.Contains(page, `value="Submit"`) {
+		t.Fatalf("published submit is not the stored value:\n%s", page)
+	}
+
+	// An administrator's copy is stored exactly as written.
+	if admin := save(c, "Admin copy"); admin.Form != gfDefaultFormTemplate {
+		t.Fatalf("administrator's template changed:\n%q", admin.Form)
+	}
+}

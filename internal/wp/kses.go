@@ -31,6 +31,9 @@ var (
 
 	ksesDataOnce   sync.Once
 	ksesDataPolicy *bluemonday.Policy
+
+	ksesGontactOnce   sync.Once
+	ksesGontactPolicy *bluemonday.Policy
 )
 
 // KsesPost is wp_kses_post() for users without unfiltered_html: it keeps the tags
@@ -39,6 +42,22 @@ var (
 func KsesPost(html string) string {
 	ksesOnce.Do(func() { ksesPolicy = newPostPolicy() })
 	return ksesWith(ksesPolicy, html)
+}
+
+// KsesGontactForm sanitises a Contact form template saved by a user without unfiltered_html: what
+// KsesPost keeps plus the inert markup a form template is built from — <label> (with the for
+// attribute that ties it to its field), <legend> and <fieldset>. AllowNoAttrs() is needed because
+// bluemonday drops an element whose attributes all fell away, and templates usually write these
+// elements without any (<label> Your name </label>, as the shipped template does). Scripts, event
+// handlers, iframes and attributes outside the post list are removed exactly as in KsesPost.
+func KsesGontactForm(html string) string {
+	ksesGontactOnce.Do(func() {
+		p := newPostPolicy()
+		p.AllowAttrs("for").AllowNoAttrs().OnElements("label")
+		p.AllowNoAttrs().OnElements("legend", "fieldset")
+		ksesGontactPolicy = p
+	})
+	return ksesWith(ksesGontactPolicy, html)
 }
 
 // KsesAdmin sanitises HTML a plugin prints inside the admin (its own pages, dashboard widgets and

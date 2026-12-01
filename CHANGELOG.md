@@ -10,6 +10,12 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Fixed
+
+- Pursae Contact Form: a form template saved by a user without `unfiltered_html` keeps its `<label>`,
+  `<legend>` and `<fieldset>` elements again (0.6.4 filtered templates like post content, which dropped
+  them, so published forms lost their field labels).
+
 ## [0.6.5] - 2026-12-01
 
 ### Fixed
