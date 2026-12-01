@@ -16,6 +16,9 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   separators as typed (an apostrophe thousand separator prints `1'234.50` instead of `1&#39;234.50`), which
   also leaves the admin products list with a single escape. The storefront sale and range texts and the coupon
   spend messages keep the price exactly as they showed it before.
+- The wc/v3 product and variation writes refuse an empty or null `stock_status` with `rest_invalid_param`
+  instead of storing it and turning it into `instock` on save; a client that wants to keep the value omits the
+  field. Batch items carry the same error for the affected product.
 
 ## [0.6.5] - 2026-12-01
 

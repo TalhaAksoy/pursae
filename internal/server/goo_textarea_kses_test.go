@@ -119,6 +119,22 @@ func TestGooStockStatusAllowlist(t *testing.T) {
 	if code, body = secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/products/"+itoa64(p.ID), "admin", pass, `{"stock_status":"outofstock"}`); code != http.StatusOK {
 		t.Fatalf("valid put: %d %s", code, body)
 	}
+	// A known value is accepted and stored.
+	if code, body = secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/products/"+itoa64(p.ID), "admin", pass, `{"stock_status":"onbackorder"}`); code != http.StatusOK {
+		t.Fatalf("onbackorder put: %d %s", code, body)
+	}
+	if got, _ := srv.gooGetProduct(ctx, p.ID); got.StockStatus != "onbackorder" {
+		t.Fatalf("stored after onbackorder: %q", got.StockStatus)
+	}
+	// An empty value and null are not keys of the enum either.
+	for _, val := range []string{`""`, `null`} {
+		if code, body = secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/products/"+itoa64(p.ID), "admin", pass, `{"stock_status":`+val+`}`); code != http.StatusBadRequest {
+			t.Errorf("stock_status %s: %d %s", val, code, body)
+		}
+		if got, _ := srv.gooGetProduct(ctx, p.ID); got.StockStatus != "onbackorder" {
+			t.Errorf("stored after stock_status %s: %q", val, got.StockStatus)
+		}
+	}
 	p.StockStatus = payload // e.g. the product editor or bulk edit
 	if err := srv.gooSaveProduct(ctx, p, 1); err != nil {
 		t.Fatal(err)
