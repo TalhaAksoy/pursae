@@ -108,8 +108,8 @@ func TestLoginMascotHTML(t *testing.T) {
 		if !script.MatchString(body) {
 			t.Errorf("%s: no nonced login-mascot.js", p)
 		}
-		if n := strings.Count(body, `<svg class="pursae-mascot"`); n != 2 { // the logo and Pursae Modern's aside mark
-			t.Errorf("%s: %d inline mascots, want 2", p, n)
+		if n := strings.Count(body, `<svg class="pursae-mascot"`); n != 1 { // the logo
+			t.Errorf("%s: %d inline mascots, want 1", p, n)
 		}
 		if !strings.Contains(body, `<a class="pursae-mascot-link" href="`) || !strings.Contains(body, `<span class="screen-reader-text">Powered by Pursae</span>`) {
 			t.Errorf("%s: the logo link lost its class or accessible name", p)
@@ -132,8 +132,5 @@ func TestLoginMascotHTML(t *testing.T) {
 	}
 	if !strings.Contains(body, `<a href="`+ts.URL+`/">Powered by Pursae</a>`) && !strings.Contains(body, `">Powered by Pursae</a></h1>`) {
 		t.Error("custom Hub logo: the logo link is gone")
-	}
-	if !strings.Contains(body, "pursae-mark-white.svg") {
-		t.Error("custom Hub logo: the aside lost its image mark")
 	}
 }

@@ -14,8 +14,6 @@
 <link rel="stylesheet" href="/wp-admin/assets/css/pages/login.css">
 <link rel="stylesheet" href="/wp-admin/assets/css/responsive.css">
 <link rel="stylesheet" href="/wp-includes/css/wpgo-brand.css?ver={{version}}">
-<link rel="stylesheet" href="/wp-admin/assets/css/pursae-modern-login.css?ver={{version}}">
-<script {{cspNonce}}>/* Pursae Modern look, remembered by the admin (admin_theme.go) */(function(){var m=document.cookie.match(/(?:^|; )wpgo_admin_look=modern-(light|dark|auto)(?:;|$)/);if(m){document.documentElement.classList.add('pm-login','pm-login-'+m[1]);}})();</script>
 {{if brandStockLogo}}<script {{cspNonce}} src="/wp-admin/assets/js/login-mascot.js?ver={{version}}" defer></script>{{end}}
 <link rel="icon" href="/wp-includes/images/brand/logo-32.png" sizes="32x32">
 <link rel="icon" href="/wp-includes/images/brand/logo-192.png" sizes="192x192">
@@ -24,11 +22,6 @@
 <body class="login no-js login-action-{{.Action}} wp-core-ui admin-color-modern locale-en-us">
 <script {{cspNonce}}>document.body.className = document.body.className.replace('no-js','js');</script>
 <h1 class="screen-reader-text">{{.Title}}</h1>
-<aside class="pm-login-aside" aria-hidden="true">
-	<div class="pm-login-brand">{{if brandStockLogo}}{{template "login-mascot" 28}}{{else}}<img src="/wp-includes/images/brand/pursae-mark-white.svg" alt="" width="28" height="28">{{end}}<span>Pursae</span></div>
-	<div class="pm-login-pitch"><p class="pm-login-site" translate="no">{{.SiteName}}</p><p class="pm-login-tag">Sign in to manage your site.</p></div>
-	<p class="pm-login-foot">Pursae {{version}}</p>
-</aside>
 <div id="login">
 	<h1 role="presentation" class="wp-login-logo">{{if brandStockLogo}}<a class="pursae-mascot-link" href="{{.HomeURL}}">{{template "login-mascot" 84}}<span class="screen-reader-text">Powered by Pursae</span></a>{{else}}<a href="{{.HomeURL}}">Powered by Pursae</a>{{end}}</h1>
 	{{if .Error}}<div id="login_error" class="notice notice-error"><p>{{.Error}}</p></div>{{end}}
@@ -98,8 +91,6 @@
 <link rel="stylesheet" href="/wp-admin/assets/css/pages/login.css">
 <link rel="stylesheet" href="/wp-admin/assets/css/responsive.css">
 <link rel="stylesheet" href="/wp-includes/css/wpgo-brand.css?ver={{version}}">
-<link rel="stylesheet" href="/wp-admin/assets/css/pursae-modern-login.css?ver={{version}}">
-<script {{cspNonce}}>/* Pursae Modern look, remembered by the admin (admin_theme.go) */(function(){var m=document.cookie.match(/(?:^|; )wpgo_admin_look=modern-(light|dark|auto)(?:;|$)/);if(m){document.documentElement.classList.add('pm-login','pm-login-'+m[1]);}})();</script>
 {{if brandStockLogo}}<script {{cspNonce}} src="/wp-admin/assets/js/login-mascot.js?ver={{version}}" defer></script>{{end}}
 <link rel="icon" href="/wp-includes/images/brand/logo-32.png" sizes="32x32">
 <link rel="icon" href="/wp-includes/images/brand/logo-192.png" sizes="192x192">
@@ -108,11 +99,6 @@
 <body class="login no-js login-action-{{.Action}} wp-core-ui admin-color-modern locale-en-us">
 <script {{cspNonce}}>document.body.className = document.body.className.replace('no-js','js');</script>
 <h1 class="screen-reader-text">{{.Title}}</h1>
-<aside class="pm-login-aside" aria-hidden="true">
-	<div class="pm-login-brand">{{if brandStockLogo}}{{template "login-mascot" 28}}{{else}}<img src="/wp-includes/images/brand/pursae-mark-white.svg" alt="" width="28" height="28">{{end}}<span>Pursae</span></div>
-	<div class="pm-login-pitch"><p class="pm-login-site" translate="no">{{.SiteName}}</p><p class="pm-login-tag">Sign in to manage your site.</p></div>
-	<p class="pm-login-foot">Pursae {{version}}</p>
-</aside>
 <div id="login">
 	<h1 role="presentation" class="wp-login-logo">{{if brandStockLogo}}<a class="pursae-mascot-link" href="{{.HomeURL}}">{{template "login-mascot" 84}}<span class="screen-reader-text">Powered by Pursae</span></a>{{else}}<a href="{{.HomeURL}}">Powered by Pursae</a>{{end}}</h1>
 	{{if .Error}}<div id="login_error" class="notice notice-error"><p>{{.Error}}</p></div>{{end}}{{end}}

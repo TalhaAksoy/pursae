@@ -41,12 +41,11 @@ var ajaxurl = '/wp-admin/admin-ajax',
 var _wpColorScheme = {{.Color.Icons}};
 </script>
 {{.ExtraStyles}}{{.HeadScripts}}<link rel="stylesheet" href="/wp-includes/css/wpgo-brand.css?ver={{version}}">
-{{with .Theme.CSS}}<link rel="stylesheet" id="admin-theme-css" href="{{.}}?ver={{version}}">
-{{end}}<link rel="icon" href="/wp-includes/images/brand/logo-32.png" sizes="32x32">
+<link rel="icon" href="/wp-includes/images/brand/logo-32.png" sizes="32x32">
 <link rel="icon" href="/wp-includes/images/brand/logo-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/wp-includes/images/brand/logo-192.png">
 </head>
-<body class="wp-admin wp-core-ui no-js {{.BodyClass}} auto-fold admin-bar branch-0-1 version-{{version}} admin-color-{{.Color.Slug}} {{.Theme.BodyClass}} locale-en-us svg">
+<body class="wp-admin wp-core-ui no-js {{.BodyClass}} auto-fold admin-bar branch-0-1 version-{{version}} admin-color-{{.Color.Slug}} locale-en-us svg">
 <script {{cspNonce}}>document.body.className = document.body.className.replace('no-js','js');</script>
 <div id="wpwrap">
 {{template "admin-menu" .}}
@@ -99,14 +98,7 @@ var _wpColorScheme = {{.Color.Icons}};
 	<div class="clear"></div>
 </div>
 </div><!-- wpwrap -->
-{{.ExtraBodyHTML}}{{.FooterScripts}}{{.LateFooterHTML}}{{if .Theme.Modern}}<div class="pm-cmd" id="pm-cmd" role="dialog" aria-modal="true" aria-label="Command palette" hidden>
-	<div class="pm-cmd-box">
-		<div class="pm-cmd-in"><span class="dashicons dashicons-search" aria-hidden="true"></span><input id="pm-cmd-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search screens, plugins and actions…" aria-label="Search screens, plugins and actions"><kbd>esc</kbd></div>
-		<div class="pm-cmd-list" id="pm-cmd-list" role="listbox"></div>
-		<div class="pm-cmd-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> <span>to move</span></span><span><kbd>↵</kbd> <span>to open</span></span><span class="pm-cmd-labels" hidden><span data-k="actions">Quick actions</span><span data-k="screens">Screens</span><span data-k="none">No results</span><span data-k="new-post">New post</span><span data-k="new-page">New page</span><span data-k="new-product">New product</span><span data-k="visit">Visit site</span><span data-k="profile">Your profile</span></span></span></div>
-	</div>
-</div>
-<script {{cspNonce}} src="/wp-admin/assets/js/pursae-modern.js?ver={{version}}" defer></script>{{end}}
+{{.ExtraBodyHTML}}{{.FooterScripts}}{{.LateFooterHTML}}
 <div class="clear"></div>
 </body>
 </html>

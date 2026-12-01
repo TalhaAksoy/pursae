@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -45,20 +46,26 @@ func TestFrontToolbarWebBuilder(t *testing.T) {
 	}
 }
 
-// The site's toolbar takes Pursae Modern's colours (pm-bar and its stylesheet) only for a user who
-// picked Pursae Modern; WordPress Classic users get WordPress's toolbar untouched.
-func TestFrontToolbarModernColours(t *testing.T) {
+// Pursae Modern was removed: a user who still has admin_theme "modern" stored gets WordPress
+// Classic everywhere, on the site's toolbar and in the admin, and no request asks for its files.
+func TestRemovedModernThemeFallsBackToClassic(t *testing.T) {
 	ts, c, srv := testServerBuilderOff(t)
 	installAndLogin(t, ts, c)
-	_, body, _ := get(t, c, ts.URL+"/")
-	if strings.Contains(body, "pm-bar") || strings.Contains(body, modernBarCSS) {
-		t.Fatal("a WordPress Classic user gets the Pursae Modern toolbar")
-	}
-	if _, err := srv.store.Pool.Exec(context.Background(), `UPDATE users SET meta = meta || '{"admin_theme":"modern"}'::jsonb WHERE login = 'admin'`); err != nil {
+	if _, err := srv.store.Pool.Exec(context.Background(), `UPDATE users SET meta = meta || '{"admin_theme":"modern","admin_theme_mode":"dark"}'::jsonb WHERE login = 'admin'`); err != nil {
 		t.Fatal(err)
 	}
-	_, body, _ = get(t, c, ts.URL+"/")
-	if !strings.Contains(body, `class="nojq nojs pm-bar"`) || !strings.Contains(body, modernBarCSS) {
-		t.Fatal("a Pursae Modern user's site toolbar lacks pm-bar and its stylesheet")
+	for _, path := range []string{"/", "/wp-admin/", "/wp-admin/plugins", "/wp-admin/profile", "/wp-admin/edit-tags?taxonomy=category"} {
+		code, body, _ := get(t, c, ts.URL+path)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d", path, code)
+		}
+		for _, bad := range []string{"pursae-modern", "pm-bar", "pm-dash", "pm-plugin", "data-pm-sort", "admin_theme"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s still carries %q", path, bad)
+			}
+		}
+	}
+	if code, body, _ := get(t, anonClient(), ts.URL+"/wp-login"); code != http.StatusOK || strings.Contains(body, "pm-login") || strings.Contains(body, "pursae-modern") {
+		t.Errorf("log-in screen: %d, Pursae Modern markup left", code)
 	}
 }

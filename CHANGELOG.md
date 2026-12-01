@@ -10,6 +10,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Removed
+
+- **The Pursae Modern admin theme.** The admin is WordPress Classic for everyone; an account that had picked
+  Pursae Modern gets Classic on its next page without any action. With it go the parts only that theme had:
+  its dashboard, the Analytics country map, drag-and-drop ordering on the category and tag lists, the dark
+  mode switch, the command palette and the plugin cards. Orders already set by hand on categories and tags are kept.
+
 ### Changed
 
 - **Sign-in bursts use far less memory.** Pursae runs at most one password check per two usable CPU cores at

@@ -75,9 +75,8 @@ Ports, env vars, proxies, backups: **[docs/GUIDE.md](docs/GUIDE.md)**.
 
 ## Tour
 
-The first admin login greets you with the **Welcome to Pursae** card above. The screenshots below use the **Classic**
-admin theme, the WordPress look and the default. **Pursae Modern** is an optional beta theme: pick it under
-**Users › Profile › Administration Theme**.
+The first admin login greets you with the **Welcome to Pursae** card above. The admin uses the WordPress
+look.
 
 <table>
 <tr>
@@ -490,7 +489,7 @@ lets Claude, Cursor and other MCP clients run the site:
 
 ## WordPress compatibility
 
-- **Admin**: the WordPress admin markup and CSS 1:1 under `/wp-admin/` (old `.php` URLs still work). The Classic admin theme is the default; Pursae Modern is an optional beta theme.
+- **Admin**: the WordPress admin markup and CSS 1:1 under `/wp-admin/` (old `.php` URLs still work).
 - **Editors**: the real block editor (`@wordpress/*` bundles) and a built-in Classic Editor.
 - **REST API**: `wp/v2` with cookie + nonce and Application Passwords; `wc/v3` with Commerce on — [REST docs](docs/developer/rest-api/index.md).
 - **Content**: WXR import and export under Tools; WooCommerce's product CSV under Products.

@@ -188,7 +188,7 @@ func (s *Store) QueryTerms(ctx context.Context, q TermQuery) ([]*Term, int, erro
 		dir = "DESC"
 	}
 	orderBy := col + ` ` + dir + `, id`
-	if manual { // terms placed by hand (meta "order", Pursae Modern's drag and drop) first, the rest by name
+	if manual { // terms placed by hand (meta "order", set by imports or earlier versions) first, the rest by name
 		orderBy = termOrderExpr + ` ` + dir + ` NULLS LAST, lower(name), id`
 	}
 	sql := `SELECT ` + termCols + ` FROM terms WHERE ` + where + ` ORDER BY ` + orderBy
