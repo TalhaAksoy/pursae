@@ -829,9 +829,21 @@ func (s *Server) gooSaveSetting(ctx context.Context, u *store.User, g *gooSettin
 		val = gooStr(v)
 	}
 	if str, ok := val.(string); ok {
-		if f.Type == "textarea" {
+		// The price separators are plain grouping marks and are checked as posted: a value that
+		// gooCleanText would strip down to an empty string is still a refused value. A value that
+		// equals the stored one is accepted as it is and is not cleaned: a legacy or imported
+		// separator must not block the save, and the save must not rewrite it.
+		sep := f.ID == "price_thousand_sep" || f.ID == "price_decimal_sep"
+		unchanged := sep && str == gooValStr(s.gooSettingValue(g, f))
+		if sep && !unchanged && !gooPriceSepValueValid(f.ID, str) {
+			return gooErr(400, "rest_setting_value_invalid", "An invalid setting value was passed.")
+		}
+		switch {
+		case unchanged:
+			val = str
+		case f.Type == "textarea":
 			val = gooKsesTextarea(u, str)
-		} else {
+		default:
 			val = gooCleanText(u, f.Type, str)
 		}
 	}

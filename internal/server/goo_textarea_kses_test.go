@@ -68,9 +68,9 @@ func secBasic(t *testing.T, method, u, login, pass, body string) (int, string) {
 	return resp.StatusCode, bodyOf(resp)
 }
 
-// A commerce-scoped token holds manage_woocommerce but not unfiltered_html: a text setting it saves
-// (the price separators) cannot carry markup, and a stored separator is escaped inside wc_price().
-// Ordinary separators, entities included, keep working.
+// A commerce-scoped token holds manage_woocommerce but not unfiltered_html: a price separator it
+// saves must be a plain separator, and a separator stored by any other path is escaped inside
+// wc_price(). Ordinary separators, entities included, keep working.
 func TestGooTextSettingNoMarkupFromScopedToken(t *testing.T) {
 	base, _, srv := gooSite(t)
 	ctx := context.Background()
@@ -78,16 +78,16 @@ func TestGooTextSettingNoMarkupFromScopedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := `<img src=x onerror=alert(1)>`
-	code, body := secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/settings/general/woocommerce_price_decimal_sep", "admin", pass, `{"value":"`+payload+`"}`)
-	if code != http.StatusOK {
+	marker := `<img src=x onerror=alert(1)>`
+	code, body := secBasic(t, http.MethodPut, base+"/wp-json/wc/v3/settings/general/woocommerce_price_decimal_sep", "admin", pass, `{"value":"`+marker+`"}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "rest_setting_value_invalid") {
 		t.Fatalf("put: %d %s", code, body)
 	}
-	if v := srv.gooOptString("price_decimal_sep"); strings.ContainsAny(v, "<>") {
-		t.Fatalf("stored markup: %q", v)
+	if v := srv.gooOptString("price_decimal_sep"); v != "." {
+		t.Fatalf("stored %q instead of the previous separator", v)
 	}
 	// The sink escapes a value stored by any other path.
-	if err := srv.gooSetOpts(ctx, map[string]any{"price_decimal_sep": payload}); err != nil {
+	if err := srv.gooSetOpts(ctx, map[string]any{"price_decimal_sep": marker}); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(srv.gooPrice(12.5)); strings.Contains(got, "<img") {

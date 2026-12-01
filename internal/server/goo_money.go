@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Money helpers: wc_get_price_decimals(), wc_format_decimal(), wc_price() and wc_round_tax_total().
@@ -114,6 +115,64 @@ func gooParseAmountSep(v, dec, thousand string) *float64 {
 		return nil
 	}
 	return &f
+}
+
+// gooPriceSepEntities are the entity spellings of a space a store may keep as its thousand
+// separator: upstream stores the separator as the entity on purpose and many stores type it that
+// way. gooSepText leaves them alone, so they stay in the price as written.
+var gooPriceSepEntities = map[string]bool{
+	"&nbsp;": true, "&#160;": true, "&#xa0;": true,
+	"&thinsp;": true, "&#8201;": true, "&#x2009;": true,
+	"&#8239;": true, "&#x202f;": true,
+}
+
+// gooPriceSepValid reports whether v may be stored as price_thousand_sep: no separator at all, one
+// of the entity spellings of a space, or a grouping mark of at most three characters out of space,
+// U+00A0, U+2009, U+202F, ".", "," and an apostrophe. gooParseAmountSep reads every typed amount
+// with these separators and gooNumberFormat prints them inside every price, so a digit, a sign or a
+// markup character must not be one.
+func gooPriceSepValid(v string) bool {
+	if v == "" || gooPriceSepEntities[v] {
+		return true
+	}
+	if utf8.RuneCountInString(v) > 3 {
+		return false
+	}
+	for _, r := range v {
+		switch r {
+		case ' ', '\u00a0', '\u2009', '\u202f', '.', ',', '\'':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// gooPriceDecimalSepValid reports whether v may be stored as price_decimal_sep: a non-empty
+// gooPriceSepValid value without the characters gooParseAmountSep deletes before it maps the decimal
+// separator (ASCII space, U+00A0, U+202F and an apostrophe). Such a decimal separator is read as
+// grouping, so 1234<U+00A0>50 would be 123450 instead of 1234.50, and an empty one prints 10.50 as
+// 1050 because gooNumberFormat has nothing to put between the digits and the fraction. The entity
+// spellings are refused here as well: gooParseAmountSep does not decode them.
+func gooPriceDecimalSepValid(v string) bool {
+	return v != "" && !gooPriceSepEntities[v] && gooPriceSepValid(v) && !strings.ContainsAny(v, " \u00a0\u202f'")
+}
+
+// gooPriceSepValueValid is the separator rule of the setting with the (unprefixed) field id.
+func gooPriceSepValueValid(id, v string) bool {
+	if id == "price_decimal_sep" {
+		return gooPriceDecimalSepValid(v)
+	}
+	return gooPriceSepValid(v)
+}
+
+// gooPriceSepMsg is the settings-form message for a refused separator, naming the field and the
+// characters it may contain.
+func gooPriceSepMsg(id string) string {
+	if id == "price_decimal_sep" {
+		return `The decimal separator may only contain up to three of: ".", "," or thin space (U+2009).`
+	}
+	return `The thousand separator may only contain up to three of: space, non-breaking space, thin space, narrow no-break space, ".", "," or an apostrophe, or be empty; a space may also be written as an HTML entity such as &nbsp;.`
 }
 
 // gooFormatDecimal is wc_format_decimal(): a plain "1234.50" string with dp decimals (dp < 0 trims zeros).
