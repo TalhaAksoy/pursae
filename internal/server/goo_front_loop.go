@@ -102,14 +102,14 @@ func (s *Server) gooPriceHTML(c *gin.Context, p *gooProduct) template.HTML {
 
 // gooSaleHTML is wc_format_sale_price().
 func (s *Server) gooSaleHTML(regular, sale float64) string {
-	return `<del aria-hidden="true">` + string(s.gooPrice(regular)) + `</del> <span class="screen-reader-text">Original price was: ` + s.gooPricePlain(regular, s.gooCurrency()) +
-		`.</span><ins aria-hidden="true">` + string(s.gooPrice(sale)) + `</ins><span class="screen-reader-text">Current price is: ` + s.gooPricePlain(sale, s.gooCurrency()) + `.</span>`
+	return `<del aria-hidden="true">` + string(s.gooPrice(regular)) + `</del> <span class="screen-reader-text">Original price was: ` + gooSepText(s.gooPricePlain(regular, s.gooCurrency())) +
+		`.</span><ins aria-hidden="true">` + string(s.gooPrice(sale)) + `</ins><span class="screen-reader-text">Current price is: ` + gooSepText(s.gooPricePlain(sale, s.gooCurrency())) + `.</span>`
 }
 
 // gooPriceRange is wc_format_price_range().
 func (s *Server) gooFormatPriceRange(lo, hi float64) string {
 	return `<span aria-hidden="true">` + string(s.gooPrice(lo)) + ` &ndash; ` + string(s.gooPrice(hi)) + `</span><span class="screen-reader-text">Price range: ` +
-		s.gooPricePlain(lo, s.gooCurrency()) + ` through ` + s.gooPricePlain(hi, s.gooCurrency()) + `</span>`
+		gooSepText(s.gooPricePlain(lo, s.gooCurrency())) + ` through ` + gooSepText(s.gooPricePlain(hi, s.gooCurrency())) + `</span>`
 }
 
 // gooVariablePriceHTML is WC_Product_Variable::get_price_html().
