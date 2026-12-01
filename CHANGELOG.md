@@ -10,12 +10,23 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-01
+
+### Fixed
+
+- The GeoIP update test no longer depends on the calendar month, so CI stays green after the month its test
+  database was built in (0.6.4's release commit failed only this test on 1 December). No change for sites.
+- Credits for 0.6.4's security fixes: reported by [@TalhaAksoy](https://github.com/TalhaAksoy) and
+  [@davut3d](https://github.com/davut3d).
+
 ## [0.6.4] - 2026-12-01
 
 ### Security
 
 Fixes for the issues in GHSA-pgg7-mfmr-c89v, GHSA-x427-mg23-8r2h, GHSA-ppmp-246w-386q, GHSA-459h-vgc9-9g7j,
-GHSA-rjxv-86wp-8p4j and GHSA-37gw-p263-5mqj. Upgrade every site.
+GHSA-rjxv-86wp-8p4j and GHSA-37gw-p263-5mqj. Upgrade every site. Reported by
+[@TalhaAksoy](https://github.com/TalhaAksoy) (the five audit reports) and [@davut3d](https://github.com/davut3d)
+(the MCP `rest_request` issue); thank you.
 
 - Stored and reflected script: store text settings and price separators, product stock status, attribute taxonomy
   names in wp-admin, Contact Form templates (without `unfiltered_html`), the cookie policy URL on every save path

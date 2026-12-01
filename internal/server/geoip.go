@@ -258,6 +258,9 @@ func (s *Server) geoipUpdateJob(ctx context.Context, _ map[string]any) error {
 	return nil
 }
 
+// geoipNow is the clock geoipUpdate decides "this month" by; tests pin it.
+var geoipNow = time.Now
+
 // errGeoipCurrent says the installed database is already this month's (or newer).
 var errGeoipCurrent = errors.New("the country database is already up to date")
 
@@ -269,7 +272,7 @@ func (s *Server) geoipUpdate(ctx context.Context, force bool) (string, error) {
 		return "", errors.New("an update is already running")
 	}
 	defer st.updating.Unlock()
-	now := time.Now().UTC()
+	now := geoipNow().UTC()
 	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	var have time.Time
 	if db := s.geoipCurrent(); db != nil && db.path == s.geoipDBPath() {

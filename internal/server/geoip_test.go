@@ -239,7 +239,15 @@ func TestGeoipUpdate(t *testing.T) {
 	if month, err := s.geoipUpdate(ctx, true); err != nil || month != thisMonth {
 		t.Errorf("this month: %q %v", month, err)
 	}
-	// The test file's build date is today, so a non-forced update now finds it current.
+	// A non-forced update in the month the installed database was built finds it current. The test file
+	// has a fixed build date, so the clock is pinned to it (a wall-clock "now" breaks in any later month).
+	db := s.geoipCurrent()
+	if db == nil || db.built.IsZero() {
+		t.Fatal("installed database has no build date")
+	}
+	oldNow := geoipNow
+	geoipNow = func() time.Time { return db.built }
+	defer func() { geoipNow = oldNow }()
 	if _, err := s.geoipUpdate(ctx, false); err != errGeoipCurrent {
 		t.Errorf("current database: %v", err)
 	}
