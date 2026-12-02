@@ -103,8 +103,8 @@ func TestPllXLIFFImportGroupDepth(t *testing.T) {
 	if !strings.Contains(loc, "pll_msg=import_error") {
 		t.Fatalf("a file nested %d deep was not refused: %s", xliffMaxDepth+1, loc)
 	}
-	if msg := pllXLIFFImportMsg(t, loc); !strings.Contains(msg, "17") || !strings.Contains(msg, "16") || !strings.Contains(msg, "group") {
-		t.Fatalf("the refusal does not name the depth and its limit: %q", msg)
+	if msg := pllXLIFFImportMsg(t, loc); !strings.Contains(msg, "post-"+itoa64(id)) || !strings.Contains(msg, "17") || !strings.Contains(msg, "16") || !strings.Contains(msg, "group") {
+		t.Fatalf("the refusal does not name the file, the depth and its limit: %q", msg)
 	}
 	if de := srv.pllTranslations(ctx, pllPost, id)["de"]; de != 0 {
 		t.Fatalf("a refused file created the translation %d", de)
@@ -131,8 +131,8 @@ func TestPllXLIFFImportUnitCount(t *testing.T) {
 	if !strings.Contains(loc, "pll_msg=import_error") {
 		t.Fatalf("a file with %d units was not refused: %s", xliffMaxUnits+1, loc)
 	}
-	if msg := pllXLIFFImportMsg(t, loc); !strings.Contains(msg, "100001") || !strings.Contains(msg, "100000") || !strings.Contains(msg, "unit") {
-		t.Fatalf("the refusal does not name the unit count and its limit: %q", msg)
+	if msg := pllXLIFFImportMsg(t, loc); !strings.Contains(msg, "post-"+itoa64(id)) || !strings.Contains(msg, "100001") || !strings.Contains(msg, "100000") || !strings.Contains(msg, "unit") {
+		t.Fatalf("the refusal does not name the file, the unit count and its limit: %q", msg)
 	}
 	if de := srv.pllTranslations(ctx, pllPost, id)["de"]; de != 0 {
 		t.Fatalf("a refused file created the translation %d", de)
@@ -140,7 +140,10 @@ func TestPllXLIFFImportUnitCount(t *testing.T) {
 
 	doc, err := parseXLIFF(bytes.NewReader(pllXLIFFNestedFile(id, 1, xliffMaxUnits)))
 	if err != nil {
-		t.Fatalf("a file with %d units was refused: %v", xliffMaxUnits, err)
+		t.Fatalf("a file with %d units was not read: %v", xliffMaxUnits, err)
+	}
+	if why := doc.Files[0].overLimit(); why != "" {
+		t.Fatalf("a file with %d units is past the limits: %s", xliffMaxUnits, why)
 	}
 	if n := len(doc.Files[0].Body.all()); n != xliffMaxUnits {
 		t.Fatalf("units read from a file with %d units: %d", xliffMaxUnits, n)
@@ -152,5 +155,70 @@ func TestPllXLIFFImportUnitCount(t *testing.T) {
 	}
 	if de := srv.pllTranslations(ctx, pllPost, id)["de"]; de == 0 {
 		t.Fatal("a one-unit file created no translation")
+	}
+}
+
+// A file whose units sit both inside and past the depth limit is skipped whole: none of its units is
+// applied, where it used to be applied in part and reported as a successful import.
+func TestPllXLIFFImportPartlyTooDeep(t *testing.T) {
+	c, base, srv, id, nonce := pllXLIFFImportSetup(t)
+	ctx := context.Background()
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">` +
+		`<file original="post-` + itoa64(id) + `" source-language="en-US" target-language="de-DE"><body>`)
+	b.WriteString(`<trans-unit id="a"><source>Garden tips</source><target>DE:Garden tips</target></trans-unit>`)
+	for i := 0; i <= xliffMaxDepth; i++ {
+		b.WriteString("<group>")
+	}
+	b.WriteString(`<trans-unit id="b"><source>Other</source><target>DE:Other</target></trans-unit>`)
+	for i := 0; i <= xliffMaxDepth; i++ {
+		b.WriteString("</group>")
+	}
+	b.WriteString("</body></file></xliff>")
+	loc := pllXLIFFImportFile(t, c, base, nonce, "translation-de.xliff", []byte(b.String()))
+	if !strings.Contains(loc, "pll_msg=import_error") {
+		t.Fatalf("a file partly past the depth limit was not refused: %s", loc)
+	}
+	if de := srv.pllTranslations(ctx, pllPost, id)["de"]; de != 0 {
+		t.Fatalf("a file partly past the depth limit created the translation %d", de)
+	}
+}
+
+// In an upload of several <file>s, the one past the limits is skipped and named, and the others are
+// imported as before; the admin sees the skipped file and the limit on the Strings screen.
+func TestPllXLIFFImportSkipsOnlyTheFilePastTheLimits(t *testing.T) {
+	c, base, srv, id, nonce := pllXLIFFImportSetup(t)
+	ctx := context.Background()
+	other, _ := pllCreatePost(t, c, base, "?lang=en", "Kitchen notes")
+	file := func(post int64, depth int, title string) string {
+		var b strings.Builder
+		b.WriteString(`<file original="post-` + itoa64(post) + `" source-language="en-US" target-language="de-DE"><body>`)
+		for i := 0; i < depth; i++ {
+			b.WriteString("<group>")
+		}
+		b.WriteString(`<trans-unit id="t"><source>` + title + `</source><target>DE:` + title + `</target></trans-unit>`)
+		for i := 0; i < depth; i++ {
+			b.WriteString("</group>")
+		}
+		b.WriteString("</body></file>")
+		return b.String()
+	}
+	doc := `<?xml version="1.0" encoding="UTF-8"?><xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">` +
+		file(id, 0, "Garden tips") + file(other, xliffMaxDepth+1, "Kitchen notes") + `</xliff>`
+	loc := pllXLIFFImportFile(t, c, base, nonce, "translation-de.xliff", []byte(doc))
+	msg := pllXLIFFImportMsg(t, loc)
+	if !strings.Contains(loc, "pll_msg=import_error") || !strings.HasPrefix(msg, "1 items translated") || !strings.Contains(msg, "post-"+itoa64(other)+": its translation units sit 17 groups deep; the limit is 16") {
+		t.Fatalf("import of one good and one deep file: %s (%q)", loc, msg)
+	}
+	de := srv.pllTranslations(ctx, pllPost, id)["de"]
+	if p, err := srv.store.GetPost(ctx, de); de == 0 || err != nil || p.Title != "DE:Garden tips" {
+		t.Fatalf("the file within the limits was not imported: %d %v", de, err)
+	}
+	if d := srv.pllTranslations(ctx, pllPost, other)["de"]; d != 0 {
+		t.Fatalf("the file past the limits created the translation %d", d)
+	}
+	_, page, _ := get(t, c, base+loc)
+	if !strings.Contains(page, "post-"+itoa64(other)+": its translation units sit 17 groups deep; the limit is 16") {
+		t.Errorf("the Strings screen does not show the skipped file and the limit")
 	}
 }

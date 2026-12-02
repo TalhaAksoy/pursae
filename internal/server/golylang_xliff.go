@@ -152,9 +152,9 @@ type xliffDoc struct {
 	Files   []xliffFile `xml:"file"`
 }
 
-// xliffMaxDepth and xliffMaxUnits bound the shape of an imported file: a file whose <body> nests
-// groups deeper than xliffMaxDepth, or that holds more than xliffMaxUnits units in one <file>, is
-// rejected as a whole and nothing of it is applied.
+// xliffMaxDepth and xliffMaxUnits bound the shape of an imported <file>: one that holds units in
+// groups nested deeper than xliffMaxDepth below <body>, or more than xliffMaxUnits units, is skipped
+// as a whole (pllXLIFFApply reports it in the import's Skipped list); the upload's other files apply.
 const (
 	xliffMaxDepth = 16
 	xliffMaxUnits = 100000
@@ -190,7 +190,19 @@ func (g *xliffGroup) shape() (units, depth int) {
 	return units, depth
 }
 
-// parseXLIFF reads an XLIFF 1.x document and refuses one whose shape is past the import limits.
+// overLimit says why the file is past the import limits, or "" when it is within them.
+func (f *xliffFile) overLimit() string {
+	n, d := f.Body.shape()
+	if d > xliffMaxDepth {
+		return fmt.Sprintf("its translation units sit %d groups deep; the limit is %d", d, xliffMaxDepth)
+	}
+	if n > xliffMaxUnits {
+		return fmt.Sprintf("it holds %d translation units; the limit is %d", n, xliffMaxUnits)
+	}
+	return ""
+}
+
+// parseXLIFF reads an XLIFF 1.x document.
 func parseXLIFF(r io.Reader) (*xliffDoc, error) {
 	doc := &xliffDoc{}
 	dec := xml.NewDecoder(r)
@@ -200,15 +212,6 @@ func parseXLIFF(r io.Reader) (*xliffDoc, error) {
 	}
 	if !strings.HasPrefix(doc.Version, "1.") {
 		return nil, fmt.Errorf("XLIFF version %q is not supported (1.2 is)", doc.Version)
-	}
-	for i := range doc.Files {
-		n, d := doc.Files[i].Body.shape()
-		if d > xliffMaxDepth {
-			return nil, fmt.Errorf("a <file> nests groups %d deep; the limit is %d", d, xliffMaxDepth)
-		}
-		if n > xliffMaxUnits {
-			return nil, fmt.Errorf("a <file> holds %d translation units; the limit is %d", n, xliffMaxUnits)
-		}
 	}
 	return doc, nil
 }
@@ -280,6 +283,11 @@ func (s *Server) pllXLIFFApply(ctx context.Context, doc *xliffDoc, u *store.User
 		}
 		if !u.Can("edit_post", src) || !u.Can("edit_"+restBaseFor(src.Type), nil) {
 			skip(f, "you are not allowed to translate this item")
+			continue
+		}
+		// A file past the limits is skipped whole rather than read in part.
+		if why := f.overLimit(); why != "" {
+			skip(f, why)
 			continue
 		}
 		tr, n := pllXLIFFTr(f.Body.all())

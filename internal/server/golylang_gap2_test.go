@@ -297,52 +297,48 @@ func TestXLIFFFlattenAllUnits(t *testing.T) {
 	}
 }
 
-// A body nested past the import depth limit is refused while the document is read, and a body that
-// stays inside it is read as before.
-func TestXLIFFParseGroupDepth(t *testing.T) {
-	build := func(depth int) string {
+// A <file> whose units sit past the depth limit is over the limits, one that stays inside it is
+// not, and empty groups past the limit hold nothing that could be left out.
+func TestXLIFFFileShapeLimits(t *testing.T) {
+	build := func(depth int, emptyDeep bool) string {
 		var b strings.Builder
 		b.WriteString(`<xliff version="1.2"><file original="post-1" target-language="fr"><body>`)
+		if emptyDeep {
+			b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+		}
 		for i := 0; i < depth; i++ {
 			b.WriteString(`<group>`)
 		}
-		b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+		if !emptyDeep {
+			b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+		}
 		for i := 0; i < depth; i++ {
 			b.WriteString(`</group>`)
 		}
 		b.WriteString(`</body></file></xliff>`)
 		return b.String()
 	}
-	doc, err := parseXLIFF(strings.NewReader(build(xliffMaxDepth)))
-	if err != nil {
-		t.Fatalf("a body nested %d deep was refused: %v", xliffMaxDepth, err)
+	over := func(depth int, emptyDeep bool) string {
+		t.Helper()
+		doc, err := parseXLIFF(strings.NewReader(build(depth, emptyDeep)))
+		if err != nil {
+			t.Fatalf("depth %d: %v", depth, err)
+		}
+		if n := len(doc.Files[0].Body.all()); n != 1 {
+			t.Fatalf("depth %d: %d units read", depth, n)
+		}
+		return doc.Files[0].overLimit()
 	}
-	if n := len(doc.Files[0].Body.all()); n != 1 {
-		t.Fatalf("units read from a body nested %d deep: %d", xliffMaxDepth, n)
+	if why := over(xliffMaxDepth, false); why != "" {
+		t.Errorf("units %d deep are past the limits: %s", xliffMaxDepth, why)
 	}
-	if _, err := parseXLIFF(strings.NewReader(build(xliffMaxDepth + 1))); err == nil {
-		t.Fatalf("a body nested %d deep was accepted", xliffMaxDepth+1)
+	if why := over(xliffMaxDepth+1, false); !strings.Contains(why, "17 groups deep; the limit is 16") {
+		t.Errorf("units %d deep: %q", xliffMaxDepth+1, why)
 	}
-	// A very deep body is refused, not walked into trouble.
-	if _, err := parseXLIFF(strings.NewReader(build(2000))); err == nil {
-		t.Fatal("a body nested 2000 deep was accepted")
+	if why := over(2000, false); why == "" {
+		t.Error("units 2000 deep are within the limits")
 	}
-	// Empty groups past the limit hold nothing that could be left out: the file is read in full.
-	var b strings.Builder
-	b.WriteString(`<xliff version="1.2"><file original="post-1" target-language="fr"><body>`)
-	b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
-	for i := 0; i < xliffMaxDepth+5; i++ {
-		b.WriteString(`<group>`)
-	}
-	for i := 0; i < xliffMaxDepth+5; i++ {
-		b.WriteString(`</group>`)
-	}
-	b.WriteString(`</body></file></xliff>`)
-	doc, err = parseXLIFF(strings.NewReader(b.String()))
-	if err != nil {
-		t.Fatalf("empty groups past the limit refused the file: %v", err)
-	}
-	if n := len(doc.Files[0].Body.all()); n != 1 {
-		t.Fatalf("units read beside empty deep groups: %d", n)
+	if why := over(xliffMaxDepth+5, true); why != "" {
+		t.Errorf("empty groups past the limit: %s", why)
 	}
 }
