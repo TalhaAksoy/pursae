@@ -566,14 +566,14 @@ func TestGooikeMultiLanguage(t *testing.T) {
 		`data-gooike="accept">Tout accepter</button>`,
 		`<h2 id="gk-prefs-title" class="gk-title">Préférences de cookies</h2>`,
 		`aria-label="Fermer"`,
-		`<span id="gooike-saved" class="gooike gk-sr" hidden>Votre choix a été enregistré.</span>`,
+		`<span id="gooike-saved" class="gooike gk-sr" data-gooike-owner="1" hidden>Votre choix a été enregistré.</span>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("French page lacks %s", want)
 		}
 	}
 	en := bodyOf(anonGet(t, base+"/"))
-	if !strings.Contains(en, `<span id="gooike-saved" class="gooike gk-sr" hidden>`+html.EscapeString(tx.WithdrawNotice)+`</span>`) || strings.Contains(en, "Tout accepter") {
+	if !strings.Contains(en, `<span id="gooike-saved" class="gooike gk-sr" data-gooike-owner="1" hidden>`+html.EscapeString(tx.WithdrawNotice)+`</span>`) || strings.Contains(en, "Tout accepter") {
 		t.Error("the English page is not in English")
 	}
 

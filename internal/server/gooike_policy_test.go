@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -74,6 +75,28 @@ func TestGooikePolicyPagesAndTextPreset(t *testing.T) {
 	gooikePost(t, c, base, url.Values{"page": {"banner"}, "tab": {"texts"}, "do": {"texts_preset"}, "preset": {"tr"}})
 	if got := srv.gooikeLoad().Texts.Accept; got != "Tümünü kabul et" {
 		t.Errorf("Turkish preset not applied: %q", got)
+	}
+}
+
+// TestGooikeOwnedElementsAreMarked checks that the banner, the preferences modal, the saved notice
+// and the floating button carry the marker gooike.js resolves them by; the post filter does not keep
+// that attribute, so a post cannot supply one of those elements.
+func TestGooikeOwnedElementsAreMarked(t *testing.T) {
+	_, _, srv := gooikeSite(t)
+	p := &store.Post{Type: "post", Title: "Hello", Slug: "hello", Status: "publish", AuthorID: 1, Content: "<p>Body</p>"}
+	if err := srv.store.InsertPost(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	srv.purgeAll(context.Background())
+	page := bodyOf(anonGet(t, srv.links(context.Background()).Permalink(p)))
+	for _, id := range []string{"gooike-banner", "gooike-prefs", "gooike-saved", "gooike-float"} {
+		tag := regexp.MustCompile(`<[a-z]+[^>]*\bid="` + id + `"[^>]*>`).FindString(page)
+		if tag == "" {
+			t.Fatalf("%s is not printed on a single post page", id)
+		}
+		if !strings.Contains(tag, `data-gooike-owner="1"`) {
+			t.Errorf("%s does not carry data-gooike-owner: %s", id, tag)
+		}
 	}
 }
 
