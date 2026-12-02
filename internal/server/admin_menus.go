@@ -516,7 +516,7 @@ func checklistHTML(it checklistItem, idx int, disabled ...bool) template.HTML {
 // renderMenuEditItem renders one item with the admin template (also used by the add-menu-item ajax call).
 func (s *Server) renderMenuEditItem(c *gin.Context, r menuEditRow) template.HTML {
 	var sb strings.Builder
-	set := s.tmpl.get(false)
+	set := s.tmpl.adminFor("menu-edit-item")
 	if err := set.ExecuteTemplate(&sb, "menu-edit-item", r); err != nil {
 		return template.HTML("<!-- " + html.EscapeString(err.Error()) + " -->")
 	}

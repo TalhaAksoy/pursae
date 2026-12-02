@@ -230,7 +230,7 @@ func (s *Server) inlineSaveTax(c *gin.Context) {
 	}
 	d := termsData{Labels: lab, Hidden: s.hiddenColumns(currentUser(c), "edit-"+lab.Tax)}
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, "terms-row", map[string]any{"R": s.termRow(c, lab, t), "D": d}); err != nil {
+	if err := s.tmpl.adminFor("terms-row").ExecuteTemplate(&buf, "terms-row", map[string]any{"R": s.termRow(c, lab, t), "D": d}); err != nil {
 		c.String(http.StatusOK, err.Error())
 		return
 	}

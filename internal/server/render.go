@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"text/template/parse"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,11 +22,27 @@ import (
 
 // templates holds the admin and theme template sets. Each page is a uniquely named
 // template ("admin/dashboard", "theme/single"), so one set per area is enough.
+//
+// The admin set holds only the screens rendered so far: adminFor adds a page (with every template
+// it calls) the first time it is rendered. Most sites never open most screens (each plugin brings its
+// own, also while it is off), and parsed templates are a large part of the server's memory.
 type templates struct {
 	s      *Server
 	mu     sync.Mutex
 	admin  *template.Template
 	themes map[string]*template.Template // by theme slug
+
+	adminIdx    *adminIndex     // nil when every admin file is loaded (WebDir: re-read on every request)
+	adminLoaded map[string]bool // the admin files in admin
+	rebuild     sync.Mutex      // one change of the admin set at a time
+}
+
+// adminIndex describes the admin template files, from parsing each one on its own.
+type adminIndex struct {
+	files   []string            // every file, in parse order
+	owner   map[string]string   // template name → the file that defines it
+	closure map[string][]string // file → the files its templates need (itself included)
+	always  []string            // files loaded from the start: the partials and what they call
 }
 
 func newTemplates(s *Server) (*templates, error) {
@@ -37,9 +54,38 @@ func newTemplates(s *Server) (*templates, error) {
 }
 
 func (t *templates) load() error {
-	admin, err := parseTree(t.s.web, "admin/templates", t.adminFuncs())
-	if err != nil {
-		return fmt.Errorf("admin templates: %w", err)
+	var admin *template.Template
+	var idx *adminIndex
+	var loaded map[string]bool
+	var err error
+	if t.s.cfg.WebDir != "" { // templates from disk, re-read on every request: keep them all
+		if admin, err = parseTree(t.s.web, "admin/templates", t.adminFuncs()); err != nil {
+			return fmt.Errorf("admin templates: %w", err)
+		}
+	} else {
+		t.rebuild.Lock() // not with WebDir: every request reloads there, and must not queue
+		defer t.rebuild.Unlock()
+		// Every file is parsed here (a broken template still stops the start), but only the partials
+		// and the screens already rendered are kept.
+		if idx, err = indexAdminTemplates(t.s.web, "admin/templates", t.adminFuncs()); err != nil {
+			return fmt.Errorf("admin templates: %w", err)
+		}
+		loaded = map[string]bool{}
+		for _, f := range idx.always {
+			loaded[f] = true
+		}
+		t.mu.Lock()
+		for f := range t.adminLoaded { // a reload (theme files changed) keeps the screens in use
+			if _, ok := idx.closure[f]; ok {
+				for _, g := range idx.closure[f] {
+					loaded[g] = true
+				}
+			}
+		}
+		t.mu.Unlock()
+		if admin, err = parseAdminFiles(t.s.web, idx, loaded, t.adminFuncs()); err != nil {
+			return fmt.Errorf("admin templates: %w", err)
+		}
 	}
 	sets := map[string]*template.Template{}
 	for _, th := range t.s.themeList() {
@@ -63,8 +109,179 @@ func (t *templates) load() error {
 	}
 	t.mu.Lock()
 	t.admin, t.themes = admin, sets
+	t.adminIdx, t.adminLoaded = idx, loaded
 	t.mu.Unlock()
 	return nil
+}
+
+// indexAdminTemplates parses each admin file on its own and records which file defines each template
+// name and which names each file calls ({{template}} names are constants, so this is complete).
+func indexAdminTemplates(fsys fs.FS, dir string, funcs template.FuncMap) (*adminIndex, error) {
+	idx := &adminIndex{owner: map[string]string{}, closure: map[string][]string{}}
+	calls := map[string][]string{}
+	definedIn := map[string][]string{}
+	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".html") {
+			return err
+		}
+		b, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		ft, err := template.New(p).Funcs(funcs).Parse(string(b))
+		if err != nil {
+			return err
+		}
+		idx.files = append(idx.files, p)
+		for _, x := range ft.Templates() {
+			if x.Tree == nil || x.Tree.Root == nil {
+				continue
+			}
+			if x.Name() != p || len(x.Tree.Root.Nodes) > 0 {
+				definedIn[x.Name()] = append(definedIn[x.Name()], p)
+			}
+			calls[p] = append(calls[p], templateCalls(x.Tree.Root)...)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// A name defined in more than one file: which definition wins depends on the parse order, so those
+	// files are always loaded together, in that order.
+	pinned := map[string]bool{}
+	for name, files := range definedIn {
+		idx.owner[name] = files[len(files)-1]
+		if len(files) > 1 {
+			for _, f := range files {
+				pinned[f] = true
+			}
+		}
+	}
+	for _, f := range idx.files {
+		seen := map[string]bool{f: true}
+		queue := []string{f}
+		for i := 0; i < len(queue); i++ {
+			for _, name := range calls[queue[i]] {
+				for _, g := range definedIn[name] {
+					if !seen[g] {
+						seen[g] = true
+						queue = append(queue, g)
+					}
+				}
+			}
+		}
+		idx.closure[f] = queue
+	}
+	always := map[string]bool{}
+	for _, f := range idx.files {
+		if !strings.Contains(f, "/pages/") || pinned[f] {
+			for _, g := range idx.closure[f] {
+				always[g] = true
+			}
+		}
+	}
+	for _, f := range idx.files {
+		if always[f] {
+			idx.always = append(idx.always, f)
+		}
+	}
+	return idx, nil
+}
+
+// templateCalls lists the names of the {{template}} calls under n.
+func templateCalls(n parse.Node) []string {
+	var out []string
+	switch n := n.(type) {
+	case *parse.ListNode:
+		if n != nil {
+			for _, c := range n.Nodes {
+				out = append(out, templateCalls(c)...)
+			}
+		}
+	case *parse.TemplateNode:
+		out = append(out, n.Name)
+	case *parse.IfNode:
+		out = append(out, templateCalls(n.List)...)
+		out = append(out, templateCalls(n.ElseList)...)
+	case *parse.RangeNode:
+		out = append(out, templateCalls(n.List)...)
+		out = append(out, templateCalls(n.ElseList)...)
+	case *parse.WithNode:
+		out = append(out, templateCalls(n.List)...)
+		out = append(out, templateCalls(n.ElseList)...)
+	}
+	return out
+}
+
+// parseAdminFiles parses the loaded admin files into one set, in the original order.
+func parseAdminFiles(fsys fs.FS, idx *adminIndex, loaded map[string]bool, funcs template.FuncMap) (*template.Template, error) {
+	root := template.New("").Funcs(funcs)
+	for _, p := range idx.files {
+		if !loaded[p] {
+			continue
+		}
+		b, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := root.New(p).Parse(string(b)); err != nil {
+			return nil, err
+		}
+	}
+	return root, nil
+}
+
+// adminFor is the admin set to render the template name with: the first render of a screen adds its
+// file (and the templates it calls) to the set. An unknown name gets the set as it is, so it fails the
+// way it always did ("no such template").
+func (t *templates) adminFor(name string) *template.Template {
+	if t.s.cfg.WebDir != "" {
+		return t.getTheme(false, "")
+	}
+	t.mu.Lock()
+	set, idx, loaded := t.admin, t.adminIdx, t.adminLoaded
+	t.mu.Unlock()
+	if idx == nil {
+		return set
+	}
+	f, ok := idx.owner[name]
+	if !ok || loaded[f] {
+		return set
+	}
+	t.rebuild.Lock()
+	defer t.rebuild.Unlock()
+	t.mu.Lock()
+	set, idx, loaded = t.admin, t.adminIdx, t.adminLoaded
+	t.mu.Unlock()
+	if idx == nil {
+		return set
+	}
+	if f, ok = idx.owner[name]; !ok || loaded[f] { // added (or reloaded) while this request waited
+		return set
+	}
+	next := make(map[string]bool, len(loaded)+len(idx.closure[f]))
+	for g := range loaded {
+		next[g] = true
+	}
+	for _, g := range idx.closure[f] {
+		next[g] = true
+	}
+	ns, err := parseAdminFiles(t.s.web, idx, next, t.adminFuncs())
+	if err != nil { // parsed fine at start; should not happen: fall back to every file
+		log.Printf("admin templates: loading %s: %v", f, err)
+		for _, g := range idx.files {
+			next[g] = true
+		}
+		if ns, err = parseAdminFiles(t.s.web, idx, next, t.adminFuncs()); err != nil {
+			log.Printf("admin templates: %v", err)
+			return set
+		}
+	}
+	t.mu.Lock()
+	t.admin, t.adminLoaded = ns, next
+	t.mu.Unlock()
+	return ns
 }
 
 func parseTree(fsys fs.FS, dir string, funcs template.FuncMap) (*template.Template, error) {
@@ -85,10 +302,6 @@ func parseTree(fsys fs.FS, dir string, funcs template.FuncMap) (*template.Templa
 	return root, err
 }
 
-func (t *templates) get(theme bool) *template.Template {
-	return t.getTheme(theme, defaultTheme)
-}
-
 func (t *templates) getTheme(theme bool, slug string) *template.Template {
 	if t.s.cfg.WebDir != "" {
 		if err := t.load(); err != nil {
@@ -107,7 +320,7 @@ func (t *templates) getTheme(theme bool, slug string) *template.Template {
 }
 
 func (s *Server) renderAdminTemplate(c *gin.Context, status int, name string, data any) {
-	s.renderTemplate(c, status, s.tmpl.get(false), name, data)
+	s.renderTemplate(c, status, s.tmpl.adminFor(name), name, data)
 }
 
 func (s *Server) renderTemplate(c *gin.Context, status int, set *template.Template, name string, data any) {

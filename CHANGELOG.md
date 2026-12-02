@@ -10,6 +10,14 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Changed
+
+- **Admin screens are parsed when first opened.** Pursae used to parse every admin template at start-up and
+  keep them all in memory, the screens of plugins that are switched off included. Every template is still
+  checked at start-up, but a screen now joins memory the first time it is opened, so a site no longer holds the
+  screens nobody uses: an idle server with the plugins off uses 5 to 7 MB less. The first opening of a screen
+  takes a few milliseconds longer; nothing else changes.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed

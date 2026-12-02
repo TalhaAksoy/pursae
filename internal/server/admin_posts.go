@@ -1135,7 +1135,7 @@ func (s *Server) postRowHTML(c *gin.Context, p *store.Post, mode string) string 
 		Hidden: s.hiddenColumns(u, "edit-"+p.Type), Mode: defaultStr(mode, "list")}
 	s.postRows(c, &d, []*store.Post{p}, base)
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, "posts-row", map[string]any{"R": d.Rows[0], "D": d}); err != nil {
+	if err := s.tmpl.adminFor("posts-row").ExecuteTemplate(&buf, "posts-row", map[string]any{"R": d.Rows[0], "D": d}); err != nil {
 		return err.Error()
 	}
 	return buf.String()

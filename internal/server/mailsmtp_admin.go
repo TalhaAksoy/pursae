@@ -1404,7 +1404,7 @@ func (s *Server) mailSMTPDashboardWidget(c *gin.Context) template.HTML {
 		return ""
 	}
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, "mailsmtp-widget", map[string]any{"Stats": st, "Chart": msChart(st), "O": o}); err != nil {
+	if err := s.tmpl.adminFor("mailsmtp-widget").ExecuteTemplate(&buf, "mailsmtp-widget", map[string]any{"Stats": st, "Chart": msChart(st), "O": o}); err != nil {
 		return template.HTML("<!-- wp-mail-smtp widget: " + template.HTMLEscapeString(err.Error()) + " -->")
 	}
 	return template.HTML(buf.String())

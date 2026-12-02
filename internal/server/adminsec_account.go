@@ -486,7 +486,7 @@ func (s *Server) adminsecProfileHTML(c *gin.Context, target *store.User, self bo
 	d.Passkeys = f.Passkeys
 	d.RequiredLabel = asRequiredLabel(d.Enroll.Required)
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, "adminsecgo-profile", d); err != nil {
+	if err := s.tmpl.adminFor("adminsecgo-profile").ExecuteTemplate(&buf, "adminsecgo-profile", d); err != nil {
 		return template.HTML("<!-- adminsecgo: " + template.HTMLEscapeString(err.Error()) + " -->")
 	}
 	return template.HTML(buf.String())

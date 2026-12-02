@@ -218,7 +218,7 @@ func (s *Server) commentRow(c *gin.Context, cm *store.Comment, posts map[int64]*
 func (s *Server) commentRowHTML(c *gin.Context, cm *store.Comment) string {
 	d := commentsListData{Hidden: s.hiddenColumns(currentUser(c), "edit-comments"), Mode: s.listMode(c)}
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, "comment-row", map[string]any{"R": s.commentRow(c, cm, map[int64]*store.Post{}, nil, false), "D": d}); err != nil {
+	if err := s.tmpl.adminFor("comment-row").ExecuteTemplate(&buf, "comment-row", map[string]any{"R": s.commentRow(c, cm, map[int64]*store.Post{}, nil, false), "D": d}); err != nil {
 		return err.Error()
 	}
 	return buf.String()

@@ -95,7 +95,7 @@ func (s *Server) seogoBoxFor(c *gin.Context, meta map[string]any, typ string) *s
 
 func (s *Server) seogoRenderPartial(name string, data any) template.HTML {
 	var buf bytes.Buffer
-	if err := s.tmpl.get(false).ExecuteTemplate(&buf, name, data); err != nil {
+	if err := s.tmpl.adminFor(name).ExecuteTemplate(&buf, name, data); err != nil {
 		return template.HTML("<!-- seogo: " + html.EscapeString(err.Error()) + " -->")
 	}
 	return template.HTML(buf.String())
