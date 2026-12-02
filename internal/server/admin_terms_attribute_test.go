@@ -154,6 +154,14 @@ func TestAdminTermsAttributeLabelsACFGoPrecedence(t *testing.T) {
 	if code, _, _ := get(t, editor, base+"/wp-admin/edit-tags?taxonomy=pa_acf"); code != http.StatusOK {
 		t.Errorf("editor lost the ACF-Go taxonomy: %d", code)
 	}
+	// A pa_ name whose attribute row cannot be read (and that ACF-Go does not register) keeps the
+	// store's capability rather than falling back to the blog's.
+	if got := srv.termsCap(ctx, "pa_unread"); got != "manage_product_terms" {
+		t.Errorf("termsCap for an unread attribute: %s", got)
+	}
+	if got := srv.termsCap(ctx, "pa_acf"); got != "manage_categories" {
+		t.Errorf("termsCap for an ACF-Go taxonomy: %s", got)
+	}
 }
 
 // The attribute row is the only criterion: it is read while the plugin is off too.

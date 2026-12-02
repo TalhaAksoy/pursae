@@ -57,6 +57,13 @@ func (s *Server) termsCap(ctx context.Context, tax string) string {
 	if _, ok := s.gooTaxLabels(ctx, tax); ok {
 		return "manage_product_terms"
 	}
+	// A pa_ name that ACF-Go does not register is a product attribute whose row could not be read
+	// here (the handlers only get here after taxLabelsFor accepted it): keep the store's capability.
+	if strings.HasPrefix(tax, "pa_") {
+		if _, acf := acfgoTaxLabels(tax); !acf {
+			return "manage_product_terms"
+		}
+	}
 	return "manage_categories"
 }
 
