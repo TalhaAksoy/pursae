@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"html/template"
 	"net/http"
@@ -24,7 +25,7 @@ type taxLabels struct {
 	NoView bool
 }
 
-func taxLabelsFor(tax string) (taxLabels, bool) {
+func (s *Server) taxLabelsFor(ctx context.Context, tax string) (taxLabels, bool) {
 	switch tax {
 	case "category":
 		return taxLabels{Tax: "category", Name: "Categories", Singular: "Category", AddNew: "Add Category",
@@ -42,7 +43,7 @@ func taxLabelsFor(tax string) (taxLabels, bool) {
 			Description: "The description is shown in the pattern inserter.",
 			Screen:      "edit-tags?taxonomy=wp_pattern_category", FilterParam: "wp_pattern_category", PostType: "wp_block", NoView: true}, true
 	}
-	if l, ok := gooTaxLabels(tax); ok { // Goocommerce product taxonomies
+	if l, ok := s.gooTaxLabels(ctx, tax); ok { // Goocommerce product taxonomies
 		return l, true
 	}
 	return acfgoTaxLabels(tax) // ACF-Go taxonomies
@@ -52,8 +53,8 @@ func taxLabelsFor(tax string) (taxLabels, bool) {
 // edit_terms and delete_terms): manage_product_terms for Pursae Commerce's product taxonomies
 // (categories, tags, shipping classes, attributes), as WooCommerce registers them, so a role that
 // manages the blog's categories does not reorganise the store; manage_categories for the others.
-func termsCap(tax string) string {
-	if _, ok := gooTaxLabels(tax); ok {
+func (s *Server) termsCap(ctx context.Context, tax string) string {
+	if _, ok := s.gooTaxLabels(ctx, tax); ok {
 		return "manage_product_terms"
 	}
 	return "manage_categories"
@@ -90,16 +91,17 @@ type termsData struct {
 var termListColumns = []screenColumn{{"description", "Description"}, {"slug", "Slug"}, {"posts", "Count"}}
 
 func (s *Server) termsList(c *gin.Context) {
+	ctx := c.Request.Context()
 	u := currentUser(c)
 	if s.termDeleteFromQuery(c) {
 		return
 	}
-	lab, ok := taxLabelsFor(c.DefaultQuery("taxonomy", "post_tag"))
+	lab, ok := s.taxLabelsFor(ctx, c.DefaultQuery("taxonomy", "post_tag"))
 	if !ok {
 		c.String(http.StatusBadRequest, "Invalid taxonomy.")
 		return
 	}
-	if !u.Can(termsCap(lab.Tax), nil) {
+	if !u.Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to manage terms in this taxonomy.")
 		return
 	}
@@ -194,13 +196,13 @@ func (s *Server) inlineSaveTax(c *gin.Context) {
 		c.String(http.StatusForbidden, "-1")
 		return
 	}
-	lab, ok := taxLabelsFor(c.PostForm("taxonomy"))
+	lab, ok := s.taxLabelsFor(ctx, c.PostForm("taxonomy"))
 	if !ok {
 		c.String(http.StatusOK, "0")
 		return
 	}
 	id, _ := strconv.ParseInt(c.PostForm("tax_ID"), 10, 64)
-	if id == 0 || !currentUser(c).Can(termsCap(lab.Tax), nil) {
+	if id == 0 || !currentUser(c).Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusOK, "-1")
 		return
 	}
@@ -239,8 +241,9 @@ func (s *Server) inlineSaveTax(c *gin.Context) {
 
 // tagSearchAjax is wp_ajax_ajax_tag_search(): tags-suggest.js asks for term names matching the typed text.
 func (s *Server) tagSearchAjax(c *gin.Context) {
+	ctx := c.Request.Context()
 	tax := c.DefaultQuery("tax", c.PostForm("tax"))
-	lab, ok := taxLabelsFor(tax)
+	lab, ok := s.taxLabelsFor(ctx, tax)
 	if !ok || !currentUser(c).Can("edit_posts", nil) {
 		c.String(http.StatusOK, "0")
 		return
@@ -282,12 +285,12 @@ func termNotices(c *gin.Context, lab taxLabels) []notice {
 func (s *Server) termsAction(c *gin.Context) {
 	ctx := c.Request.Context()
 	u := currentUser(c)
-	lab, ok := taxLabelsFor(c.DefaultPostForm("taxonomy", c.Query("taxonomy")))
+	lab, ok := s.taxLabelsFor(ctx, c.DefaultPostForm("taxonomy", c.Query("taxonomy")))
 	if !ok {
 		c.String(http.StatusBadRequest, "Invalid taxonomy.")
 		return
 	}
-	if !u.Can(termsCap(lab.Tax), nil) {
+	if !u.Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to manage terms in this taxonomy.")
 		return
 	}
@@ -357,8 +360,8 @@ type termEditData struct {
 func (s *Server) termEdit(c *gin.Context) {
 	ctx := c.Request.Context()
 	u := currentUser(c)
-	lab, ok := taxLabelsFor(c.Query("taxonomy"))
-	if !ok || !u.Can(termsCap(lab.Tax), nil) {
+	lab, ok := s.taxLabelsFor(ctx, c.Query("taxonomy"))
+	if !ok || !u.Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to edit this item.")
 		return
 	}
@@ -395,8 +398,8 @@ func (s *Server) termEdit(c *gin.Context) {
 func (s *Server) termSave(c *gin.Context) {
 	ctx := c.Request.Context()
 	u := currentUser(c)
-	lab, ok := taxLabelsFor(c.PostForm("taxonomy"))
-	if !ok || !u.Can(termsCap(lab.Tax), nil) {
+	lab, ok := s.taxLabelsFor(ctx, c.PostForm("taxonomy"))
+	if !ok || !u.Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to edit this item.")
 		return
 	}
@@ -441,9 +444,9 @@ func (s *Server) termDeleteFromQuery(c *gin.Context) bool {
 		return false
 	}
 	ctx := c.Request.Context()
-	lab, ok := taxLabelsFor(c.Query("taxonomy"))
+	lab, ok := s.taxLabelsFor(ctx, c.Query("taxonomy"))
 	id, _ := strconv.ParseInt(c.Query("tag_ID"), 10, 64)
-	if !ok || !currentUser(c).Can(termsCap(lab.Tax), nil) {
+	if !ok || !currentUser(c).Can(s.termsCap(ctx, lab.Tax), nil) {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to delete this item.")
 		return true
 	}
