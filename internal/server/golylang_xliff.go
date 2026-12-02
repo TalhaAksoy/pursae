@@ -152,36 +152,45 @@ type xliffDoc struct {
 	Files   []xliffFile `xml:"file"`
 }
 
-// xliffMaxDepth and xliffMaxUnits bound the shape of an imported file: nested groups deeper than
-// any exporter writes are ignored, and at most xliffMaxUnits units are read.
+// xliffMaxDepth and xliffMaxUnits bound the shape of an imported file: a file whose <body> nests
+// groups deeper than xliffMaxDepth, or that holds more than xliffMaxUnits units in one <file>, is
+// rejected as a whole and nothing of it is applied.
 const (
 	xliffMaxDepth = 16
 	xliffMaxUnits = 100000
 )
 
-// all flattens the group's units in one pass (each unit is copied once, whatever its depth).
+// all flattens the group's units in one pass (each unit is copied once, whatever its depth), in
+// document order: the group's own units, then those of each nested group.
 func (g *xliffGroup) all() []xliffUnit {
 	var out []xliffUnit
-	g.collect(&out, 0)
+	g.collect(&out)
 	return out
 }
 
-func (g *xliffGroup) collect(out *[]xliffUnit, depth int) {
-	if depth > xliffMaxDepth {
-		return
-	}
-	for _, u := range g.Units {
-		if len(*out) >= xliffMaxUnits {
-			return
-		}
-		*out = append(*out, u)
-	}
+func (g *xliffGroup) collect(out *[]xliffUnit) {
+	*out = append(*out, g.Units...)
 	for i := range g.Groups {
-		g.Groups[i].collect(out, depth+1)
+		g.Groups[i].collect(out)
 	}
 }
 
-// parseXLIFF reads an XLIFF 1.x document.
+// shape returns how many units the group holds and the depth of its deepest group that holds a
+// unit: the group itself is depth 0, so a <group> directly inside <body> is depth 1. Groups without
+// units do not count, so a file is refused only where units would otherwise be left out.
+func (g *xliffGroup) shape() (units, depth int) {
+	units = len(g.Units)
+	for i := range g.Groups {
+		n, d := g.Groups[i].shape()
+		units += n
+		if n > 0 && d+1 > depth {
+			depth = d + 1
+		}
+	}
+	return units, depth
+}
+
+// parseXLIFF reads an XLIFF 1.x document and refuses one whose shape is past the import limits.
 func parseXLIFF(r io.Reader) (*xliffDoc, error) {
 	doc := &xliffDoc{}
 	dec := xml.NewDecoder(r)
@@ -191,6 +200,15 @@ func parseXLIFF(r io.Reader) (*xliffDoc, error) {
 	}
 	if !strings.HasPrefix(doc.Version, "1.") {
 		return nil, fmt.Errorf("XLIFF version %q is not supported (1.2 is)", doc.Version)
+	}
+	for i := range doc.Files {
+		n, d := doc.Files[i].Body.shape()
+		if d > xliffMaxDepth {
+			return nil, fmt.Errorf("a <file> nests groups %d deep; the limit is %d", d, xliffMaxDepth)
+		}
+		if n > xliffMaxUnits {
+			return nil, fmt.Errorf("a <file> holds %d translation units; the limit is %d", n, xliffMaxUnits)
+		}
 	}
 	return doc, nil
 }

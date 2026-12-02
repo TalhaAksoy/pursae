@@ -10,6 +10,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Fixed
+
+- **XLIFF import refuses an over-sized file as a whole.** A file that nests translation units more than
+  16 groups deep, or that holds more than 100000 translation units in one `<file>`, used to be imported only
+  in part while the screen reported a successful import; it now stops with the ordinary import error,
+  which names the limit, and none of its translations are written. Files within the limits import as before.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed
