@@ -369,6 +369,9 @@ func TestAuthzEmbedFeaturedMediaReadable(t *testing.T) {
 // D11: product taxonomies are managed with manage_product_terms.
 func TestAuthzProductTermsCap(t *testing.T) {
 	base, _, srv := gooSite(t)
+	if err := srv.gooSaveAttribute(context.Background(), &gooAttribute{Name: "Color", Slug: "color"}); err != nil {
+		t.Fatal(err)
+	}
 	editor := hgSecondUser(t, srv, base, "eddie", "editor")
 	manager := hgSecondUser(t, srv, base, "shopper", "shop_manager")
 	for _, tax := range []string{"product_cat", "product_tag", "product_shipping_class", "pa_color"} {
@@ -382,7 +385,7 @@ func TestAuthzProductTermsCap(t *testing.T) {
 	if code, _, _ := get(t, editor, base+"/wp-admin/edit-tags?taxonomy=category"); code != http.StatusOK {
 		t.Errorf("editor lost the category screen: %d", code)
 	}
-	if termsCap("product_cat") != "manage_product_terms" || termsCap("category") != "manage_categories" {
+	if srv.termsCap(context.Background(), "product_cat") != "manage_product_terms" || srv.termsCap(context.Background(), "category") != "manage_categories" {
 		t.Error("termsCap")
 	}
 }

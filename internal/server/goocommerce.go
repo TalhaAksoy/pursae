@@ -477,7 +477,7 @@ func (s *Server) gooAdminScreen(c *gin.Context, screen string) bool {
 }
 
 // gooTaxLabels are the admin labels of the product taxonomies (taxLabelsFor).
-func gooTaxLabels(tax string) (taxLabels, bool) {
+func (s *Server) gooTaxLabels(ctx context.Context, tax string) (taxLabels, bool) {
 	switch {
 	case tax == "product_cat":
 		return taxLabels{Tax: tax, Name: "Product categories", Singular: "Category", AddNew: "Add new category", Search: "Search categories",
@@ -492,13 +492,18 @@ func gooTaxLabels(tax string) (taxLabels, bool) {
 			NotFound: "No shipping classes found.", Screen: "edit-tags?taxonomy=product_shipping_class&post_type=product"}, true
 	case strings.HasPrefix(tax, "pa_"):
 		name := strings.TrimPrefix(tax, "pa_")
-		// An attribute taxonomy is pa_ + a sanitized slug (gooSaveAttribute); anything else is not one,
-		// and the labels below are built from the name, so a request's string never becomes them.
+		// An attribute taxonomy is pa_ + a sanitized slug (gooSaveAttribute); anything else is not one.
 		if name == "" || gooSanitizeKey(name) != name {
 			return taxLabels{}, false
 		}
-		return taxLabels{Tax: tax, Name: name, Singular: name, AddNew: "Add new " + name, Search: "Search " + name, NotFound: "No terms found",
-			Screen: "edit-tags?taxonomy=" + tax + "&post_type=product", FilterParam: tax}, true
+		// The stored attribute is the taxonomy: its name supplies the labels, and a name without a
+		// row (or a failed read, which gooAttributeByTaxonomy reports as nil) is not a taxonomy here.
+		a := s.gooAttributeByTaxonomy(ctx, tax)
+		if a == nil {
+			return taxLabels{}, false
+		}
+		return taxLabels{Tax: a.Taxonomy(), Name: a.Name, Singular: a.Name, AddNew: "Add new " + a.Name, Search: "Search " + a.Name,
+			NotFound: "No terms found", Screen: "edit-tags?taxonomy=" + a.Taxonomy() + "&post_type=product", FilterParam: a.Taxonomy()}, true
 	}
 	return taxLabels{}, false
 }

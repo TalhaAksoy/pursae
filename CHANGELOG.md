@@ -26,6 +26,9 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   are resolved from the elements the server prints, so a post that carries an element with one of the
   same ids no longer takes their place on that page.
 
+- Product attribute term screens show the attribute's stored name in their title, notices and labels instead
+  of its slug, and a `pa_*` name without an attribute row is refused like any other unregistered taxonomy.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed
