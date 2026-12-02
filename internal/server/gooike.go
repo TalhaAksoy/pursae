@@ -38,7 +38,7 @@ const (
 	gooikeSlug      = "gooike"
 	gooikeSetting   = "native_gooike"   // the plugin is active
 	gooikeOptions   = "gooike_settings" // gooikeSettings as one JSON object
-	gooikeVersion   = "1.0.1"
+	gooikeVersion   = "1.0.2"
 	gooikeCookie    = "gooike_consent"
 	gooikeNamespace = "gooike/v1"
 	gooikeAssets    = "/wp-content/plugins/gooike/assets"

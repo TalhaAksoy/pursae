@@ -10,6 +10,12 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Fixed
+
+- Pursae Cookie: the banner, the cookie preferences dialog, the saved notice and the floating button
+  are resolved from the elements the server prints, so a post that carries an element with one of the
+  same ids no longer takes their place on that page.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed

@@ -33,23 +33,41 @@ class El {
 	contains() { return true; }
 }
 
-function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false } = {}) {
+// The attribute selectors gooike.js uses: "[data-gooike-owner][id=\"x\"]" and "[id=\"x\"]".
+function selectorParts(sel) {
+	const parts = []; const re = /\[([a-zA-Z0-9-]+)(?:="([^"]*)")?\]/g;
+	let m;
+	while ((m = re.exec(sel))) parts.push([m[1], m[2]]);
+	return parts;
+}
+const matches = (el, parts) => parts.every(([n, v]) => (v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v));
+
+// marker: the server prints data-gooike-owner on the elements it owns; false models a page cached
+// before that marker existed.
+function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false, lookalikes = [], marker = true } = {}) {
 	const C = { cookie: 'gooike_consent', days: 365, v: 1, cats: [{ key: 'necessary', signals: [] }, { key: 'statistics', signals: ['analytics_storage'] }, { key: 'marketing', signals: ['ad_storage'] }],
 		cookies: { statistics: ['_ga', '_gid', '_ga_*'] }, cm: true, log: true, endpoint: '/beacon', mode: 'gdpr', gpc: true, signals: ['analytics_storage', 'ad_storage'], ...cfg };
 	const jar = new Map();
 	if (cookie) for (const part of cookie.split(';')) { const [k, ...v] = part.split('='); jar.set(k.trim(), v.join('=')); }
 	const body = new El('body'); const head = new El('head');
+	const own = (attrs) => (marker ? { ...attrs, 'data-gooike-owner': '1' } : attrs);
 	const els = {
 		'gooike-config': Object.assign(new El('script'), { textContent: JSON.stringify(C) }),
-		'gooike-banner': new El('div', { hidden: true }), 'gooike-prefs': new El('div', { hidden: true }), 'gooike-float': new El('button', { hidden: true }),
+		'gooike-banner': new El('div', own({ hidden: true })), 'gooike-prefs': new El('div', own({ hidden: true })), 'gooike-float': new El('button', own({ hidden: true })),
 	};
-	if (saved !== null) els['gooike-saved'] = new El('span', { hidden: true, text: saved });
+	if (saved !== null) els['gooike-saved'] = new El('span', own({ hidden: true, text: saved }));
+	for (const [id, el] of Object.entries(els)) el.setAttribute('id', id);
+	// Document order: post content first, then the block the server prints in wp_footer.
+	const order = [];
+	if (shadow) { shadow.setAttribute('id', 'gooike-config'); order.push(shadow); }
+	order.push(...lookalikes);
+	for (const id of ['gooike-banner', 'gooike-prefs', 'gooike-saved', 'gooike-float', 'gooike-config']) if (els[id]) order.push(els[id]);
 	const blocked = cats.map((c, i) => { const s = new El('script', { type: 'text/plain', 'data-gooike-category': c, 'data-gooike-src': 'https://t.example/' + c + '.js' }); body.appendChild(s); return s; });
 	const listeners = {}; const beacons = []; const gtag = []; const events = [];
 	const doc = {
 		readyState: 'complete', documentElement: new El('html'), body, activeElement: null,
-		// shadow: a look-alike element in post content, earlier in the document than the real island.
-		getElementById: (id) => (id === 'gooike-config' && shadow) || els[id] || null,
+		// Document order, so a post element with an id comes before the element the server prints.
+		getElementById: (id) => order.find((e) => e.getAttribute('id') === id) || null,
 		createElement: (t) => new El(t),
 		contains: () => true,
 		addEventListener: (n, f) => { (listeners[n] ||= []).push(f); },
@@ -57,6 +75,7 @@ function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'ma
 		querySelectorAll(sel) {
 			if (sel === 'script#gooike-config[type="application/json"]') return [els['gooike-config']];
 			if (sel.startsWith('[data-gooike-category]')) return body.children.filter((e) => e.hasAttribute('data-gooike-category') && !e.hasAttribute('data-gooike-done'));
+			if (sel.startsWith('[')) { const parts = selectorParts(sel); return order.filter((e) => matches(e, parts)); }
 			return [];
 		},
 		get cookie() { return [...jar].map(([k, v]) => k + '=' + v).join('; '); },
@@ -134,6 +153,28 @@ test('a stored choice is honoured on load without a banner', () => {
 	assert.equal(t.els['gooike-banner'].hidden, true);
 	assert.deepEqual(t.live().map((s) => s.attrs.src), ['https://t.example/statistics.js']);
 	assert.equal(t.beacons.length, 0, 'restoring a choice is not logged again');
+});
+
+test('an element with the banner id in post content does not take the printed banner place', () => {
+	const post = new El('div', { id: 'gooike-banner', text: 'post' });
+	const t = setup({ lookalikes: [post] });
+	assert.equal(t.els['gooike-banner'].hidden, false, 'the printed banner shows');
+	assert.equal(post.textContent, 'post', 'the post element is left as it is');
+});
+
+test('a page cached before the marker existed binds the last element with the id', () => {
+	const post = new El('div', { id: 'gooike-banner', text: 'post' });
+	const t = setup({ lookalikes: [post], marker: false });
+	assert.equal(t.els['gooike-banner'].hidden, false, 'the printed banner still shows');
+	assert.equal(post.textContent, 'post');
+});
+
+test('the saved notice is read from the printed element, not from post content', () => {
+	const post = new El('span', { id: 'gooike-saved', text: 'post' });
+	const t = setup({ cfg: { saved: 'From the config.' }, saved: 'Saved on the page.', lookalikes: [post], timers: true });
+	t.click({ 'data-gooike': 'reject' });
+	const status = t.doc.body.children.find((e) => e.getAttribute('role') === 'status');
+	assert.equal(status.textContent, 'Saved on the page.');
 });
 
 test('the saved notice is read from the page text, so a translated page announces it translated', () => {

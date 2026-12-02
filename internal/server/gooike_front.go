@@ -248,7 +248,10 @@ const gooikeCookieSVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="
 const gooikeIllustration = `<svg class="gk-illu" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><circle cx="60" cy="62" r="46" fill="#e6a157"/><path d="M60 16a46 46 0 1 0 46 46 12 12 0 0 1-14-12 12 12 0 0 1-14-14 12 12 0 0 1-18-20Z" fill="#d48a3a"/><circle cx="44" cy="48" r="6" fill="#6b3b12"/><circle cx="70" cy="72" r="7" fill="#6b3b12"/><circle cx="46" cy="82" r="5" fill="#6b3b12"/><circle cx="80" cy="44" r="4" fill="#6b3b12"/><circle cx="62" cy="50" r="3" fill="#6b3b12"/><path d="M96 18c3 4 9 5 12 2-1 5 2 9 6 10-5 2-6 7-4 11-4-3-10-2-12 2 0-5-4-8-8-8 4-3 5-8 3-12 1 0 2-3 3-5Z" fill="#f59e0b" opacity=".8"/></svg>`
 
 // gooikeMarkup is the banner, the preferences modal and the floating button. preview is the admin's
-// live preview (the banner shows without a stored choice and nothing is saved).
+// live preview (the banner shows without a stored choice and nothing is saved). The four elements
+// gooike.js drives (banner, preferences, saved notice, floating button) carry data-gooike-owner,
+// which the post filter drops (internal/wp/kses.go), so a post can print an element with the same id
+// without taking their place.
 func (s *Server) gooikeMarkup(ctx context.Context, st *gooikeSettings, preview bool) string {
 	esc := html.EscapeString
 	tx := st.Texts
@@ -272,7 +275,7 @@ func (s *Server) gooikeMarkup(ctx context.Context, st *gooikeSettings, preview b
 	if modal {
 		role = `role="dialog" aria-modal="true"`
 	}
-	fmt.Fprintf(&b, `<div id="gooike-banner" class="gooike gk-banner gk-theme-%s gk-layout-%s gk-pos-%s gk-mode-%s" %s aria-labelledby="gk-title" aria-describedby="gk-msg" data-gooike-layout="%s" hidden>`,
+	fmt.Fprintf(&b, `<div id="gooike-banner" class="gooike gk-banner gk-theme-%s gk-layout-%s gk-pos-%s gk-mode-%s" %s aria-labelledby="gk-title" aria-describedby="gk-msg" data-gooike-layout="%s" data-gooike-owner="1" hidden>`,
 		esc(t.Key), esc(t.Layout), esc(st.Design.Position), esc(st.Regulation), role, esc(t.Layout))
 	b.WriteString(`<div class="gk-inner">`)
 	if t.Layout == "card" {
@@ -295,7 +298,7 @@ func (s *Server) gooikeMarkup(ctx context.Context, st *gooikeSettings, preview b
 
 	// Preferences modal.
 	cls := "gooike gk-prefs gk-theme-" + esc(t.Key)
-	b.WriteString(`<div id="gooike-prefs" class="` + cls + `" hidden><div class="gk-overlay" data-gooike="close"></div>`)
+	b.WriteString(`<div id="gooike-prefs" class="` + cls + `" data-gooike-owner="1" hidden><div class="gk-overlay" data-gooike="close"></div>`)
 	b.WriteString(`<div class="gk-dialog" role="dialog" aria-modal="true" aria-labelledby="gk-prefs-title" tabindex="-1">`)
 	b.WriteString(`<div class="gk-dialog-head"><h2 id="gk-prefs-title" class="gk-title">` + esc(tx.PrefsTitle) + `</h2><button type="button" class="gk-close" data-gooike="close" aria-label="` + esc(tx.Close) + `"><span aria-hidden="true">&times;</span></button></div>`)
 	b.WriteString(`<div class="gk-dialog-body"><p class="gk-msg">` + esc(tx.PrefsIntro) + `</p>`)
@@ -331,7 +334,7 @@ func (s *Server) gooikeMarkup(ctx context.Context, st *gooikeSettings, preview b
 	// The notice gooike.js announces after a choice: page text (not the JSON config), so Pursae Multi
 	// Language's string pass translates it with the rest of the banner.
 	if tx.WithdrawNotice != "" {
-		b.WriteString(`<span id="gooike-saved" class="gooike gk-sr" hidden>` + esc(tx.WithdrawNotice) + `</span>` + "\n")
+		b.WriteString(`<span id="gooike-saved" class="gooike gk-sr" data-gooike-owner="1" hidden>` + esc(tx.WithdrawNotice) + `</span>` + "\n")
 	}
 
 	// Floating button to reopen the preferences and withdraw consent.
@@ -340,7 +343,7 @@ func (s *Server) gooikeMarkup(ctx context.Context, st *gooikeSettings, preview b
 		side = "right"
 	}
 	if st.Design.Floating || preview {
-		b.WriteString(`<button type="button" id="gooike-float" class="gooike gk-float gk-float-` + side + `" data-gooike="open" aria-label="` + esc(tx.FloatLabel) + `" title="` + esc(tx.FloatLabel) + `" hidden>` + gooikeCookieSVG + `</button>` + "\n")
+		b.WriteString(`<button type="button" id="gooike-float" class="gooike gk-float gk-float-` + side + `" data-gooike="open" aria-label="` + esc(tx.FloatLabel) + `" title="` + esc(tx.FloatLabel) + `" data-gooike-owner="1" hidden>` + gooikeCookieSVG + `</button>` + "\n")
 	}
 	return b.String()
 }

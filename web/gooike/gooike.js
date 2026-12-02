@@ -21,9 +21,18 @@
 	if (!cfgEl || window.Gooike) { return; }
 	var C;
 	try { C = JSON.parse(cfgEl.textContent); } catch (e) { return; }
-	var banner = doc.getElementById('gooike-banner');
-	var prefs = doc.getElementById('gooike-prefs');
-	var floatBtn = doc.getElementById('gooike-float');
+	// The banner, the preferences modal, the floating button and the saved notice are the ones the
+	// server prints: they carry data-gooike-owner, which the post filter drops, so a post element with
+	// the same id cannot take their place. A page cached before the marker existed falls back to the
+	// last element with the id, which is the printed one too (post content comes first).
+	function owned(id) {
+		var els = doc.querySelectorAll('[data-gooike-owner][id="' + id + '"]');
+		if (!els.length) { els = doc.querySelectorAll('[id="' + id + '"]'); }
+		return els.length ? els[els.length - 1] : null;
+	}
+	var banner = owned('gooike-banner');
+	var prefs = owned('gooike-prefs');
+	var floatBtn = owned('gooike-float');
 	var mode = C.mode || 'gdpr';
 	var state = null; // { id, v, t, c: [categories], a: action }
 	var implied = false; // CCPA / regions without a banner: optional categories run until the visitor opts out
@@ -214,7 +223,7 @@
 	// The saved notice is page text (#gooike-saved) so a multilingual site translates it; the config
 	// copy is the fallback for pages cached before it existed.
 	function savedText() {
-		var el = doc.getElementById('gooike-saved');
+		var el = owned('gooike-saved');
 		return (el && el.textContent) || C.saved;
 	}
 	function announce(msg) {
