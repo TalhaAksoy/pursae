@@ -83,6 +83,9 @@ func (s *Server) gontactFormsScreen(c *gin.Context) {
 		for k, v := range f.Messages {
 			cp.Messages[k] = v
 		}
+		// The copy is a new template stored for the copying user, so its markup passes the same
+		// filter as a template that user saves; the source form keeps its own template.
+		cp.Form = gontactKsesForm(u, cp.Form)
 		if err := s.gontactSave(c, &cp, u.ID); err != nil {
 			c.Redirect(http.StatusFound, gontactAdminURL("wpcf7", url.Values{"message": {"failed"}}))
 			return

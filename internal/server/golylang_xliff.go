@@ -152,33 +152,54 @@ type xliffDoc struct {
 	Files   []xliffFile `xml:"file"`
 }
 
-// xliffMaxDepth and xliffMaxUnits bound the shape of an imported file: nested groups deeper than
-// any exporter writes are ignored, and at most xliffMaxUnits units are read.
+// xliffMaxDepth and xliffMaxUnits bound the shape of an imported <file>: one that holds units in
+// groups nested deeper than xliffMaxDepth below <body>, or more than xliffMaxUnits units, is skipped
+// as a whole (pllXLIFFApply reports it in the import's Skipped list); the upload's other files apply.
 const (
 	xliffMaxDepth = 16
 	xliffMaxUnits = 100000
 )
 
-// all flattens the group's units in one pass (each unit is copied once, whatever its depth).
+// all flattens the group's units in one pass (each unit is copied once, whatever its depth), in
+// document order: the group's own units, then those of each nested group.
 func (g *xliffGroup) all() []xliffUnit {
 	var out []xliffUnit
-	g.collect(&out, 0)
+	g.collect(&out)
 	return out
 }
 
-func (g *xliffGroup) collect(out *[]xliffUnit, depth int) {
-	if depth > xliffMaxDepth {
-		return
-	}
-	for _, u := range g.Units {
-		if len(*out) >= xliffMaxUnits {
-			return
-		}
-		*out = append(*out, u)
-	}
+func (g *xliffGroup) collect(out *[]xliffUnit) {
+	*out = append(*out, g.Units...)
 	for i := range g.Groups {
-		g.Groups[i].collect(out, depth+1)
+		g.Groups[i].collect(out)
 	}
+}
+
+// shape returns how many units the group holds and the depth of its deepest group that holds a
+// unit: the group itself is depth 0, so a <group> directly inside <body> is depth 1. Groups without
+// units do not count, so a file is refused only where units would otherwise be left out.
+func (g *xliffGroup) shape() (units, depth int) {
+	units = len(g.Units)
+	for i := range g.Groups {
+		n, d := g.Groups[i].shape()
+		units += n
+		if n > 0 && d+1 > depth {
+			depth = d + 1
+		}
+	}
+	return units, depth
+}
+
+// overLimit says why the file is past the import limits, or "" when it is within them.
+func (f *xliffFile) overLimit() string {
+	n, d := f.Body.shape()
+	if d > xliffMaxDepth {
+		return fmt.Sprintf("its translation units sit %d groups deep; the limit is %d", d, xliffMaxDepth)
+	}
+	if n > xliffMaxUnits {
+		return fmt.Sprintf("it holds %d translation units; the limit is %d", n, xliffMaxUnits)
+	}
+	return ""
 }
 
 // parseXLIFF reads an XLIFF 1.x document.
@@ -262,6 +283,11 @@ func (s *Server) pllXLIFFApply(ctx context.Context, doc *xliffDoc, u *store.User
 		}
 		if !u.Can("edit_post", src) || !u.Can("edit_"+restBaseFor(src.Type), nil) {
 			skip(f, "you are not allowed to translate this item")
+			continue
+		}
+		// A file past the limits is skipped whole rather than read in part.
+		if why := f.overLimit(); why != "" {
+			skip(f, why)
 			continue
 		}
 		tr, n := pllXLIFFTr(f.Body.all())

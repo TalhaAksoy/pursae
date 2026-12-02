@@ -277,27 +277,68 @@ func TestPllXLIFFRoundTrip(t *testing.T) {
 	}
 }
 
-// Flattening an XLIFF body copies each unit once and stops at the depth and unit bounds, whatever
-// the nesting of the uploaded file.
-func TestXLIFFFlattenBounded(t *testing.T) {
-	var b strings.Builder
-	b.WriteString(`<xliff version="1.2"><file original="post-1" target-language="fr"><body>`)
-	for i := 0; i < 2000; i++ {
-		b.WriteString(`<group><trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+// Flattening an XLIFF body copies every unit once, in document order, whatever the nesting.
+func TestXLIFFFlattenAllUnits(t *testing.T) {
+	inner := xliffGroup{Units: []xliffUnit{{ID: "u1"}, {ID: "u2"}}}
+	g := xliffGroup{Units: []xliffUnit{{ID: "u0"}}, Groups: []xliffGroup{{Groups: []xliffGroup{inner}}}}
+	got := g.all()
+	wantIDs := []string{"u0", "u1", "u2"}
+	if len(got) != len(wantIDs) {
+		t.Fatalf("%d units flattened, want %d", len(got), len(wantIDs))
 	}
-	for i := 0; i < 2000; i++ {
-		b.WriteString(`</group>`)
+	for i, id := range wantIDs {
+		if got[i].ID != id {
+			t.Fatalf("unit %d: got %q want %q", i, got[i].ID, id)
+		}
 	}
-	b.WriteString(`</body></file></xliff>`)
-	doc, err := parseXLIFF(strings.NewReader(b.String()))
-	if err != nil {
-		t.Fatal(err)
+	wide := xliffGroup{Units: make([]xliffUnit, xliffMaxUnits+10)}
+	if n := len(wide.all()); n != xliffMaxUnits+10 {
+		t.Fatalf("units flattened: %d, want %d", n, xliffMaxUnits+10)
 	}
-	if n := len(doc.Files[0].Body.all()); n != xliffMaxDepth {
-		t.Fatalf("units read from 2000 nested groups: %d, want %d", n, xliffMaxDepth)
+}
+
+// A <file> whose units sit past the depth limit is over the limits, one that stays inside it is
+// not, and empty groups past the limit hold nothing that could be left out.
+func TestXLIFFFileShapeLimits(t *testing.T) {
+	build := func(depth int, emptyDeep bool) string {
+		var b strings.Builder
+		b.WriteString(`<xliff version="1.2"><file original="post-1" target-language="fr"><body>`)
+		if emptyDeep {
+			b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+		}
+		for i := 0; i < depth; i++ {
+			b.WriteString(`<group>`)
+		}
+		if !emptyDeep {
+			b.WriteString(`<trans-unit id="u"><source>a</source><target>b</target></trans-unit>`)
+		}
+		for i := 0; i < depth; i++ {
+			b.WriteString(`</group>`)
+		}
+		b.WriteString(`</body></file></xliff>`)
+		return b.String()
 	}
-	g := xliffGroup{Units: make([]xliffUnit, xliffMaxUnits+10)}
-	if n := len(g.all()); n != xliffMaxUnits {
-		t.Fatalf("units: %d", n)
+	over := func(depth int, emptyDeep bool) string {
+		t.Helper()
+		doc, err := parseXLIFF(strings.NewReader(build(depth, emptyDeep)))
+		if err != nil {
+			t.Fatalf("depth %d: %v", depth, err)
+		}
+		if n := len(doc.Files[0].Body.all()); n != 1 {
+			t.Fatalf("depth %d: %d units read", depth, n)
+		}
+		return doc.Files[0].overLimit()
+	}
+	if why := over(xliffMaxDepth, false); why != "" {
+		t.Errorf("units %d deep are past the limits: %s", xliffMaxDepth, why)
+	}
+	if why := over(xliffMaxDepth+1, false); !strings.Contains(why, "17 groups deep; the limit is 16") {
+		t.Errorf("units %d deep: %q", xliffMaxDepth+1, why)
+	}
+	if why := over(2000, false); why == "" {
+		t.Error("units 2000 deep are within the limits")
+	}
+	if why := over(xliffMaxDepth+5, true); why != "" {
+		t.Errorf("empty groups past the limit: %s", why)
 	}
 }
