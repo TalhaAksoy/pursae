@@ -17,6 +17,11 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   could not save itself. The source form keeps its template, and an account holding `unfiltered_html` still
   copies templates byte for byte.
 
+- **XLIFF import skips an over-sized file as a whole.** A `<file>` that nests translation units more than
+  16 groups deep, or that holds more than 100000 translation units, used to be imported only in part while
+  the screen reported a successful import. It is now skipped whole and listed with the limit it is past in
+  the import's "Skipped" notice; the other files of the upload import as before.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed
