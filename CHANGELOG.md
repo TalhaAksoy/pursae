@@ -12,6 +12,20 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- Pursae Contact Form: duplicating a form now filters the copied template with the capabilities of the user
+  who copies it, so a user without `unfiltered_html` cannot keep markup in the new form that the same user
+  could not save itself. The source form keeps its template, and an account holding `unfiltered_html` still
+  copies templates byte for byte.
+
+- **XLIFF import skips an over-sized file as a whole.** A `<file>` that nests translation units more than
+  16 groups deep, or that holds more than 100000 translation units, used to be imported only in part while
+  the screen reported a successful import. It is now skipped whole and listed with the limit it is past in
+  the import's "Skipped" notice; the other files of the upload import as before.
+
+- Pursae Cookie: the banner, the cookie preferences dialog, the saved notice and the floating button
+  are resolved from the elements the server prints, so a post that carries an element with one of the
+  same ids no longer takes their place on that page.
+
 - Product attribute term screens show the attribute's stored name in their title, notices and labels instead
   of its slug, and a `pa_*` name without an attribute row is refused like any other unregistered taxonomy.
 
