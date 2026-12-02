@@ -10,6 +10,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Fixed
+
+- Pursae Contact Form: duplicating a form now filters the copied template with the capabilities of the user
+  who copies it, so a user without `unfiltered_html` cannot keep markup in the new form that the same user
+  could not save itself. The source form keeps its template, and an account holding `unfiltered_html` still
+  copies templates byte for byte.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed
