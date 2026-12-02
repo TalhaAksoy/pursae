@@ -10,6 +10,8 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-02
+
 ### Removed
 
 - **The Pursae Modern admin theme.** The admin is WordPress Classic for everyone; an account that had picked
