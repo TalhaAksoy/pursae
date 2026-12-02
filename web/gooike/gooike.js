@@ -23,11 +23,13 @@
 	try { C = JSON.parse(cfgEl.textContent); } catch (e) { return; }
 	// The banner, the preferences modal, the floating button and the saved notice are the ones the
 	// server prints: they carry data-gooike-owner, which the post filter drops, so a post element with
-	// the same id cannot take their place. A page cached before the marker existed falls back to the
-	// last element with the id, which is the printed one too (post content comes first).
+	// the same id cannot take their place. On a page with any marked element only marked elements
+	// count, so an element the server did not print there (no saved notice text, no floating button)
+	// stays unbound. A page cached before the marker existed has none: it falls back to the last
+	// element with the id, which is the printed one (post content comes first).
+	var marked = doc.querySelectorAll('[data-gooike-owner]').length > 0;
 	function owned(id) {
-		var els = doc.querySelectorAll('[data-gooike-owner][id="' + id + '"]');
-		if (!els.length) { els = doc.querySelectorAll('[id="' + id + '"]'); }
+		var els = doc.querySelectorAll((marked ? '[data-gooike-owner]' : '') + '[id="' + id + '"]');
 		return els.length ? els[els.length - 1] : null;
 	}
 	var banner = owned('gooike-banner');

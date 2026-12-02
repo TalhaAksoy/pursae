@@ -44,7 +44,7 @@ const matches = (el, parts) => parts.every(([n, v]) => (v === undefined ? el.has
 
 // marker: the server prints data-gooike-owner on the elements it owns; false models a page cached
 // before that marker existed.
-function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false, lookalikes = [], marker = true } = {}) {
+function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'marketing'], cookie = '', saved = null, timers = false, lookalikes = [], marker = true, float = true } = {}) {
 	const C = { cookie: 'gooike_consent', days: 365, v: 1, cats: [{ key: 'necessary', signals: [] }, { key: 'statistics', signals: ['analytics_storage'] }, { key: 'marketing', signals: ['ad_storage'] }],
 		cookies: { statistics: ['_ga', '_gid', '_ga_*'] }, cm: true, log: true, endpoint: '/beacon', mode: 'gdpr', gpc: true, signals: ['analytics_storage', 'ad_storage'], ...cfg };
 	const jar = new Map();
@@ -53,8 +53,10 @@ function setup({ shadow = null, cfg = {}, gpc = false, cats = ['statistics', 'ma
 	const own = (attrs) => (marker ? { ...attrs, 'data-gooike-owner': '1' } : attrs);
 	const els = {
 		'gooike-config': Object.assign(new El('script'), { textContent: JSON.stringify(C) }),
-		'gooike-banner': new El('div', own({ hidden: true })), 'gooike-prefs': new El('div', own({ hidden: true })), 'gooike-float': new El('button', own({ hidden: true })),
+		'gooike-banner': new El('div', own({ hidden: true })), 'gooike-prefs': new El('div', own({ hidden: true })),
 	};
+	// float: false models a site with the floating button switched off (the server does not print it).
+	if (float) els['gooike-float'] = new El('button', own({ hidden: true }));
 	if (saved !== null) els['gooike-saved'] = new El('span', own({ hidden: true, text: saved }));
 	for (const [id, el] of Object.entries(els)) el.setAttribute('id', id);
 	// Document order: post content first, then the block the server prints in wp_footer.
@@ -175,6 +177,20 @@ test('the saved notice is read from the printed element, not from post content',
 	t.click({ 'data-gooike': 'reject' });
 	const status = t.doc.body.children.find((e) => e.getAttribute('role') === 'status');
 	assert.equal(status.textContent, 'Saved on the page.');
+});
+
+test('without a printed saved notice, a post element with its id is not read: the config text is announced', () => {
+	const post = new El('span', { id: 'gooike-saved', text: 'post' });
+	const t = setup({ cfg: { saved: 'From the config.' }, lookalikes: [post], timers: true });
+	t.click({ 'data-gooike': 'reject' });
+	const status = t.doc.body.children.find((e) => e.getAttribute('role') === 'status');
+	assert.equal(status.textContent, 'From the config.');
+});
+
+test('without a printed floating button, a post element with its id is left alone', () => {
+	const post = new El('button', { id: 'gooike-float', text: 'post', hidden: false });
+	setup({ lookalikes: [post], float: false });
+	assert.equal(post.hidden, false, 'the post element is not hidden by the banner');
 });
 
 test('the saved notice is read from the page text, so a translated page announces it translated', () => {
