@@ -6,45 +6,45 @@ Host: Apple M2 Pro, 32 GB; Docker 29.7.2 with 12 CPUs / 7.7 GB. Load: k6 (grafan
 
 | Endpoint | WP stock | Pursae, no cache | Pursae, cache |
 |---|---:|---:|---:|
-| Home | 48 | 487 | 36,415 |
-| Single post | 55 | 629 | 32,696 |
-| Search | 48 | 22 | 32,725 |
-| REST posts list | 76 | 938 | 1,240 |
-| Admin post list (logged in) | 50 | 263 | 257 |
-| Block editor (logged in) | 22 | 149 | 161 |
+| Home | 48 | 532 | 36,415 |
+| Single post | 55 | 721 | 32,696 |
+| Search | 48 | 98 | 32,725 |
+| REST posts list | 76 | 1,179 | 1,240 |
+| Admin post list (logged in) | 50 | 271 | 257 |
+| Block editor (logged in) | 22 | 175 | 161 |
 
 ## TTFB p50 under load (ms)
 
 | Endpoint | WP stock | Pursae, no cache | Pursae, cache |
 |---|---:|---:|---:|
-| Home | 199.0 | 19.5 | 0.2 |
-| Single post | 185.8 | 9.0 | 0.2 |
-| Search | 202.7 | 481.8 | 0.2 |
-| REST posts list | 119.0 | 8.3 | 7.3 |
-| Admin post list (logged in) | 166.3 | 24.6 | 25.6 |
-| Block editor (logged in) | 402.3 | 66.6 | 57.1 |
+| Home | 199.0 | 18.5 | 0.2 |
+| Single post | 185.8 | 8.7 | 0.2 |
+| Search | 202.7 | 99.1 | 0.2 |
+| REST posts list | 119.0 | 7.5 | 7.3 |
+| Admin post list (logged in) | 166.3 | 24.4 | 25.6 |
+| Block editor (logged in) | 402.3 | 52.8 | 57.1 |
 
 ## Latency p95 under load (ms)
 
 | Endpoint | WP stock | Pursae, no cache | Pursae, cache |
 |---|---:|---:|---:|
-| Home | 282.2 | 30.1 | 0.6 |
-| Single post | 257.3 | 54.7 | 0.6 |
-| Search | 270.5 | 599.6 | 0.7 |
-| REST posts list | 180.4 | 27.6 | 13.7 |
-| Admin post list (logged in) | 267.3 | 74.0 | 75.2 |
-| Block editor (logged in) | 575.1 | 96.5 | 94.8 |
+| Home | 282.2 | 26.4 | 0.6 |
+| Single post | 257.3 | 48.9 | 0.6 |
+| Search | 270.5 | 186.9 | 0.7 |
+| REST posts list | 180.4 | 14.9 | 13.7 |
+| Admin post list (logged in) | 267.3 | 73.6 | 75.2 |
+| Block editor (logged in) | 575.1 | 84.0 | 94.8 |
 
 ## Latency p99 under load (ms)
 
 | Endpoint | WP stock | Pursae, no cache | Pursae, cache |
 |---|---:|---:|---:|
-| Home | 303.1 | 45.7 | 1.1 |
-| Single post | 292.9 | 62.7 | 1.2 |
-| Search | 317.2 | 691.7 | 1.1 |
-| REST posts list | 201.1 | 39.6 | 18.9 |
-| Admin post list (logged in) | 294.7 | 82.6 | 81.9 |
-| Block editor (logged in) | 682.7 | 128.2 | 141.4 |
+| Home | 303.1 | 33.3 | 1.1 |
+| Single post | 292.9 | 59.9 | 1.2 |
+| Search | 317.2 | 196.1 | 1.1 |
+| REST posts list | 201.1 | 26.3 | 18.9 |
+| Admin post list (logged in) | 294.7 | 84.7 | 81.9 |
+| Block editor (logged in) | 682.7 | 105.3 | 141.4 |
 
 ## First request after a restart (cold): single-request TTFB · DB queries
 

@@ -40,8 +40,8 @@ requests, median of 3 × 20 s runs, Apple M2 Pro under Docker, 2026-12-03.
 
 ![Pursae Cache throughput](docs/readme/bench/throughput-cache.png)
 
-Search without the page cache is the one place where Pursae is slower today (22 vs 48 req/s); with Pursae Cache on
-it serves 32,725 req/s.
+Pursae is faster on every page without a cache (search: 98 vs 48 req/s, with a term found in 995 of the 1,000
+posts); with Pursae Cache on, cached pages serve 32,000–36,000 req/s.
 
 <details>
 <summary>With the usual plugins, memory and cold start (earlier run, 2026-11-09, Pursae 0.1.9)</summary>
