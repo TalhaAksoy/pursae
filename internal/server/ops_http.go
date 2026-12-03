@@ -107,7 +107,7 @@ var anonMaxBody int64 = 32 << 20
 // (contact form file fields) or carry credentials in it (XML-RPC), and the REST API when the request
 // carries an Authorization header: REST authenticates it before reading the body. Elsewhere an
 // Authorization header is no credential, so it exempts nothing. The product add-on upload is not
-// exempt: anonBoundBody gives it the store's own upload bound (gooUploadBodyLimit).
+// exempt: anonRequestLimit gives it the store's own upload bound (gooUploadBodyLimit).
 func anonBodyExempt(r *http.Request) bool {
 	p := strings.TrimSuffix(r.URL.Path, ".php")
 	if p == "/xmlrpc" {
@@ -143,17 +143,31 @@ func gooAddonUploadRequest(r *http.Request) bool {
 	return false
 }
 
-// anonBoundBody applies the body limit of an anonymous request: the store's add-on upload bound on
-// the upload URL, anonMaxBody everywhere else; false when it answered 413.
+// anonRequestLimit is the body limit of an anonymous request: the store's own upload bound on an
+// add-on upload POST, and anonMaxBody everywhere else. While the product add-on extension is off
+// its route answers nothing, so a stored upload size must not raise the visitor limit.
+func (s *Server) anonRequestLimit(r *http.Request) int64 {
+	if !gooAddonUploadRequest(r) {
+		return anonMaxBody
+	}
+	if s.gooExtOn(paoKey) { // the store bounds the upload by its own file size setting
+		return gooUploadBodyLimit(s)
+	}
+	limit := gooUploadBodyLimit(s)
+	if _, stored := s.gooOptMap("ext_" + paoKey + "_settings")["max_upload_mb"]; stored {
+		limit = min(limit, anonMaxBody) // a size stored for a switched-off module is capped
+	}
+	return limit
+}
+
+// anonBoundBody applies the body limit of an anonymous request (anonRequestLimit); false when it
+// answered 413.
 func (s *Server) anonBoundBody(c *gin.Context) bool {
 	r := c.Request
 	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 || anonBodyExempt(r) {
 		return true
 	}
-	limit := anonMaxBody
-	if gooAddonUploadRequest(r) { // the store bounds the upload by its own file size setting
-		limit = gooUploadBodyLimit(s)
-	}
+	limit := s.anonRequestLimit(r)
 	if r.ContentLength > limit {
 		c.Header("Connection", "close")
 		c.AbortWithStatus(http.StatusRequestEntityTooLarge)
