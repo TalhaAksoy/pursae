@@ -246,7 +246,8 @@ Server steps, in one transaction:
    `unfiltered_html` author's, so html sections, code sections and custom CSS stay published;
    without the render bundle the request's render is sanitized as usual and only the code
    sections are filled in. When the renderer is busy the publish stops (**422**
-   `wb_server_render_failed`, as for any other render error) instead of storing that render-less
+   `wb_server_render_failed`, the answer a `serverRender` publish gives for a failed render; other render
+   errors are still logged and the request's render is used) instead of storing that render-less
    snapshot. The stored row then has
    `snapshot_unfiltered = true`.
 5. Sanitize `render.html` (§8.2) and `utilityCss` + `render.css` (§8.3).
