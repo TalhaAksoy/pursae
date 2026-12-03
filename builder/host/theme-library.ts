@@ -47,6 +47,8 @@ export interface ThemesResponse {
   existing: Record<string, number>
   /** Why the library is not available ("" when it is). */
   source: string
+  /** Pursae Commerce is on (a store theme's shop links work). Absent from older servers. */
+  storeOn?: boolean
 }
 
 export type ImportMode = 'replace' | 'keep'
