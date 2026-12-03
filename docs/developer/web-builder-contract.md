@@ -245,8 +245,9 @@ Server steps, in one transaction:
    snapshot itself from the resulting doc (§4.1, `serverRender`) and sanitizes it as an
    `unfiltered_html` author's, so html sections, code sections and custom CSS stay published;
    without the render bundle the request's render is sanitized as usual and only the code
-   sections are filled in. When no renderer is free the publish stops (**503**
-   `wb_server_render_failed`) instead of storing that render-less snapshot. The stored row then has
+   sections are filled in. When the renderer is busy the publish stops (**422**
+   `wb_server_render_failed`, as for any other render error) instead of storing that render-less
+   snapshot. The stored row then has
    `snapshot_unfiltered = true`.
 5. Sanitize `render.html` (§8.2) and `utilityCss` + `render.css` (§8.3).
 6. Map PageSettings: `title` → post title, `slug` → `post_name`, `description` → excerpt and
@@ -263,8 +264,9 @@ Server steps, in one transaction:
 
 A request whose client went away stores nothing: after the sanitizer and immediately before the
 commit the publish checks the request context and answers **499** `wb_publish_cancelled` instead of
-committing, so a gone client never leaves a revision or a new `rev` behind. The site's engine is
-`gin.New()` without `ContextWithFallback`, so this is `c.Request.Context()`, not `c.Err()`.
+committing, so a gone client never leaves a revision or a new `rev` behind. A render that fails
+while the request has ended answers the same, and so does the kept branch's own render. The site's
+engine is `gin.New()` without `ContextWithFallback`, so this is `c.Request.Context()`, not `c.Err()`.
 
 PublishResponse: `{rev, status, permalink, revisionId, modified, stripped}` (for a template
 `permalink` is `template.preview.url`, §11.7); `stripped` lists

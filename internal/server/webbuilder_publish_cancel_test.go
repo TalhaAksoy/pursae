@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,14 +104,19 @@ func wbHoldPublishLock(t *testing.T, srv *Server, id int64) func() {
 	}
 }
 
-// wbWaitAdvisoryWaiter waits until one transaction is blocked on an advisory lock.
-func wbWaitAdvisoryWaiter(t *testing.T, srv *Server) {
+// wbWaitAdvisoryWaiter waits until one transaction of this test's database is blocked on the page's
+// publish advisory lock.
+func wbWaitAdvisoryWaiter(t *testing.T, srv *Server, id int64) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var n int
 		if err := srv.store.Pool.QueryRow(context.Background(),
-			`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&n); err != nil {
+			`SELECT count(*) FROM pg_locks
+			 WHERE locktype = 'advisory' AND NOT granted
+			   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			   AND classid = $1::oid AND objid = $2::oid`,
+			wbPublishLockClass, int32(id)).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n > 0 {
@@ -120,6 +127,16 @@ func wbWaitAdvisoryWaiter(t *testing.T, srv *Server) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// wbCaptureLog collects what the server logs until the returned function puts the standard
+// logger's writer back.
+func wbCaptureLog(t *testing.T) (*bytes.Buffer, func()) {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	return &buf, func() { log.SetOutput(prev) }
 }
 
 // wbRevisionCount is how many builder revisions a publish stored for the page.
@@ -146,7 +163,7 @@ func TestWBPublishEndedRequestStoresNothing(t *testing.T) {
 	release := wbHoldPublishLock(t, srv, page.ID)
 	reqCtx, cancel := context.WithCancel(context.Background())
 	wbPublishRequest(t, admin.c, reqCtx, ts.URL, page.ID, admin.nonce, body)
-	wbWaitAdvisoryWaiter(t, srv)
+	wbWaitAdvisoryWaiter(t, srv, page.ID)
 	cancel()  // the client goes away while the publish waits
 	release() // the publish may finish now
 
@@ -318,7 +335,7 @@ func TestWBKeptSectionsNeedTheServerRender(t *testing.T) {
 	if code == http.StatusOK {
 		t.Fatalf("a publish without a free runtime answered %d: %.300v", code, v)
 	}
-	if code != http.StatusServiceUnavailable || wbrCode(v) != "wb_server_render_failed" {
+	if code != http.StatusUnprocessableEntity || wbrCode(v) != "wb_server_render_failed" {
 		t.Errorf("publish without a free runtime: %d %v", code, v)
 	}
 	wbUnchanged(t, srv, post, before, beforeRevs)
@@ -330,11 +347,21 @@ func TestWBKeptSectionsEndedRequestStoresNothing(t *testing.T) {
 	release := wbHoldRenderers(t, srv, 0)
 	defer release()
 	ts, served := newWBRecorderServer(t, srv.Handler())
+	logs, restoreLog := wbCaptureLog(t)
+	defer restoreLog()
 	reqCtx, cancel := context.WithCancel(context.Background())
 	wbPublishRequest(t, author.c, reqCtx, ts.URL, post.ID, author.nonce, wbrPublishBody(loaded, render, 1, "publish", nil))
 	time.Sleep(100 * time.Millisecond) // the publish waits for a runtime
 	cancel()
 	rec, took := served.wait(t)
+	restoreLog()
+	// The request ended inside the kept branch's render, so that branch answered instead of logging
+	// the render error and carrying on.
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "web builder: publish") && strings.Contains(line, "server render:") {
+			t.Errorf("the request ended in the server render, but the publish logged it and continued: %s", line)
+		}
+	}
 	if rec.Code < 300 {
 		t.Errorf("a publish whose request ended answered %d after %v: %.300s", rec.Code, took, rec.Body.String())
 	}

@@ -15,9 +15,9 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 - **Web Builder: a publish whose request ended stores nothing.** The publish checks the request context
   after sanitizing the snapshot and again immediately before its transaction commits, so a client that went
   away no longer stores a revision, a snapshot or a publish; it is answered 499 `wb_publish_cancelled`. A
-  page that keeps stored privileged sections and needs a server render for it now stops when no renderer is
-  free (503 `wb_server_render_failed`) or when the request ended while it waited, instead of storing a
-  snapshot without those sections' frames and custom CSS.
+  page that keeps stored privileged sections and needs a server render for it now stops when the renderer
+  is busy (422 `wb_server_render_failed`, like any other render error) or when the request ended while it
+  waited, instead of storing a snapshot without those sections' frames and custom CSS.
 
 - Pursae Contact Form: duplicating a form now filters the copied template with the capabilities of the user
   who copies it, so a user without `unfiltered_html` cannot keep markup in the new form that the same user

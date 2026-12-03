@@ -724,7 +724,8 @@ func (s *Server) wbRESTPublish(c *gin.Context, r *restRequest) {
 		} else if errors.Is(err, webbuilder.ErrServerRenderBusy) {
 			// The stored privileged sections are drawn on the server only: storing the request's render
 			// instead would lose their frames and custom CSS, so the publish waits for a free renderer.
-			restErr(c, http.StatusServiceUnavailable, "wb_server_render_failed", "The page could not be rendered on the server right now. Try again in a moment.")
+			// Same answer as wbServerRenderInto gives for a render error.
+			restErr(c, http.StatusUnprocessableEntity, "wb_server_render_failed", "The page could not be rendered: "+err.Error())
 			return
 		} else {
 			log.Printf("web builder: publish %d: server render: %v", p.ID, err)
