@@ -85,4 +85,12 @@ func TestAnonAddonUploadBodyLimitStore(t *testing.T) {
 	if code := anonFormPost(t, anon, base, http.MethodPost, "/?goo-ajax=addon_upload", 2<<20); code != http.StatusForbidden {
 		t.Errorf("a 2 MiB anonymous upload with max_upload_mb=1: %d, want 403", code)
 	}
+	// A store that accepts files larger than the visitor limit keeps doing so: with max_upload_mb = 50
+	// a 40 MiB upload reaches the route (403 without a nonce), as it did while the URL was exempt.
+	if err := srv.gooSetOpts(ctx, map[string]any{"ext_" + paoKey + "_settings": map[string]any{"max_upload_mb": float64(50)}}); err != nil {
+		t.Fatal(err)
+	}
+	if code := anonFormPost(t, anon, base, http.MethodPost, "/?goo-ajax=addon_upload", 40<<20); code != http.StatusForbidden {
+		t.Errorf("a 40 MiB anonymous upload with max_upload_mb=50: %d, want 403 (answered by the route)", code)
+	}
 }
