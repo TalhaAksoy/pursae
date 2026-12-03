@@ -46,9 +46,9 @@ type ServerRenderer struct {
 	pool    chan *goja.Runtime
 	timeout time.Duration
 
-	catOnce sync.Once
-	cat     json.RawMessage
-	catErr  error
+	catMu     sync.Mutex
+	catFilled bool
+	cat       json.RawMessage
 
 	lastUse atomicTime
 	waiting atomic.Int32 // callers queued for a runtime (ssrMaxWaiting)
@@ -166,17 +166,41 @@ func (r *ServerRenderer) RenderContext(ctx context.Context, doc []byte, opts Ser
 // Catalog is what the builder can draw (bundle __wbCatalog): section kinds with fields, item lists,
 // options, designs and defaults, plus palettes, font pairs, corners, icons and layout structures.
 func (r *ServerRenderer) Catalog() (json.RawMessage, error) {
-	r.catOnce.Do(func() {
-		out, err := r.invoke("__wbCatalog")
-		r.cat, r.catErr = json.RawMessage(out), err
-	})
-	return r.cat, r.catErr
+	return r.CatalogContext(context.Background())
+}
+
+// CatalogContext is Catalog bound to ctx. Only a successful answer is kept: a caller that goes away,
+// or one refused because the queue is full, leaves the cache empty so the next caller asks again.
+func (r *ServerRenderer) CatalogContext(ctx context.Context) (json.RawMessage, error) {
+	r.catMu.Lock()
+	if r.catFilled {
+		cat := r.cat
+		r.catMu.Unlock()
+		return cat, nil
+	}
+	r.catMu.Unlock()
+	out, err := r.invokeCtx(ctx, "__wbCatalog")
+	if err != nil {
+		return nil, err
+	}
+	cat := json.RawMessage(out)
+	r.catMu.Lock()
+	if !r.catFilled {
+		r.cat, r.catFilled = cat, true
+	}
+	r.catMu.Unlock()
+	return cat, nil
 }
 
 // CreateSection builds one complete section from a short spec (bundle __wbCreate): the editor's own
 // defaults for the kind and design, the spec's content, items and style on top, ids filled in.
 func (r *ServerRenderer) CreateSection(spec []byte) (json.RawMessage, error) {
-	out, err := r.invoke("__wbCreate", string(spec))
+	return r.CreateSectionContext(context.Background(), spec)
+}
+
+// CreateSectionContext is CreateSection bound to ctx.
+func (r *ServerRenderer) CreateSectionContext(ctx context.Context, spec []byte) (json.RawMessage, error) {
+	out, err := r.invokeCtx(ctx, "__wbCreate", string(spec))
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +210,12 @@ func (r *ServerRenderer) CreateSection(spec []byte) (json.RawMessage, error) {
 // ApplyDesign switches a section to another design of its kind (bundle __wbDesign, upstream
 // applyVariant): content and items are kept, the design's presets replace the old design's.
 func (r *ServerRenderer) ApplyDesign(section []byte, design string) (json.RawMessage, error) {
-	out, err := r.invoke("__wbDesign", string(section), design)
+	return r.ApplyDesignContext(context.Background(), section, design)
+}
+
+// ApplyDesignContext is ApplyDesign bound to ctx.
+func (r *ServerRenderer) ApplyDesignContext(ctx context.Context, section []byte, design string) (json.RawMessage, error) {
+	out, err := r.invokeCtx(ctx, "__wbDesign", string(section), design)
 	if err != nil {
 		return nil, err
 	}

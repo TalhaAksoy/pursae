@@ -29,6 +29,12 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 - Product attribute term screens show the attribute's stored name in their title, notices and labels instead
   of its slug, and a `pa_*` name without an attribute row is refused like any other unregistered taxonomy.
 
+- **Web Builder server render follows the lifetime of the MCP builder request.** The builder tools now pass
+  the request's context to the renderer's catalog, section and design calls, so an agent request that ends
+  stops waiting for a shared render runtime instead of holding a queue slot for up to 30 seconds. A catalog
+  answer that was refused or cut short is no longer kept, so the next call asks again instead of repeating
+  the same error until the process restarts.
+
 ## [0.6.6] - 2026-12-02
 
 ### Removed
