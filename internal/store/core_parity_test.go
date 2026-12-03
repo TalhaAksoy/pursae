@@ -84,3 +84,39 @@ func TestSearchRelevanceTitleFirst(t *testing.T) {
 		t.Errorf("title match should come first, got %q", posts[0].Title)
 	}
 }
+
+// A search matching more than SearchRankLimit posts keeps title matches first, then orders by date
+// (WordPress's order) instead of ranking every match by its content.
+func TestSearchBroadOrdersByDate(t *testing.T) {
+	s, _, u1, _ := wbTestStore(t)
+	ctx := context.Background()
+	defer func(v int) { SearchRankLimit = v }(SearchRankLimit)
+	at := func(h int) *time.Time { x := time.Now().Add(time.Duration(-h) * time.Hour); return &x }
+	title := &Post{Type: "post", AuthorID: u1, Title: "Otter", Content: "<p>short</p>", Status: "publish", PublishedAt: at(72)}
+	dense := &Post{Type: "post", AuthorID: u1, Title: "Old notes", Content: "<p>otter otter otter otter otter</p>", Status: "publish", PublishedAt: at(48)}
+	newer := &Post{Type: "post", AuthorID: u1, Title: "New notes", Content: "<p>a river with one otter and many other words in it</p>", Status: "publish", PublishedAt: at(1)}
+	for _, p := range []*Post{title, dense, newer} {
+		if err := s.InsertPost(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := PostQuery{Types: []string{"post"}, Statuses: []string{"publish"}, Search: "otter", OrderBy: "relevance", PerPage: 10}
+	ids := func() []int64 {
+		posts, total, err := s.QueryPosts(ctx, q)
+		if err != nil || total != 3 {
+			t.Fatalf("search = %d posts, %v", total, err)
+		}
+		out := make([]int64, len(posts))
+		for i, p := range posts {
+			out[i] = p.ID
+		}
+		return out
+	}
+	if got := ids(); got[0] != title.ID || got[1] != dense.ID {
+		t.Errorf("ranked order = %v, want title %d then the denser match %d", got, title.ID, dense.ID)
+	}
+	SearchRankLimit = 2
+	if got := ids(); got[0] != title.ID || got[1] != newer.ID || got[2] != dense.ID {
+		t.Errorf("broad order = %v, want title %d, then newest %d, then %d", got, title.ID, newer.ID, dense.ID)
+	}
+}

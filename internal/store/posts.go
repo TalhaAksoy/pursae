@@ -254,6 +254,7 @@ type PostQuery struct {
 	Search                   string
 	searchArg, searchLikeArg string  // placeholders where() bound for Search, reused by the relevance order
 	searched                 bool    // where() saw a search (positive or exclusion terms)
+	broadSearch              bool    // the count found more than SearchRankLimit matches: no content ranking
 	TermIDs                  []int64 // posts in any of these terms
 	Year                     int
 	Month                    int
@@ -346,7 +347,7 @@ func (q *PostQuery) where(args *[]any) string {
 		// "-term" excludes posts containing term, as in WordPress (plainto_tsquery would just drop the minus).
 		for _, ex := range exclude {
 			ph := FoldedArgSQL(add(ex))
-			conds = append(conds, "NOT (search @@ plainto_tsquery('simple', "+ph+") OR "+FoldedTitleSQL("title")+" LIKE "+FoldedArgSQL(add(likeContains(ex)))+")")
+			conds = append(conds, "NOT (search @@ "+SimpleTSQuerySQL(ph)+" OR "+FoldedTitleSQL("title")+" LIKE "+FoldedArgSQL(add(likeContains(ex)))+")")
 		}
 	}
 	if q.Search != "" {
@@ -354,8 +355,8 @@ func (q *PostQuery) where(args *[]any) string {
 		// 0105), so "IŞIK" finds "ışık" whatever the database collation lower-cases I to.
 		q.searchArg, q.searchLikeArg = FoldedArgSQL(add(q.Search)), FoldedArgSQL(add(likeContains(q.Search)))
 		// search_stem is the same text through the site language's stemmer (migration 0101, NULL when none).
-		conds = append(conds, "(search @@ plainto_tsquery('simple', "+q.searchArg+") OR search_stem @@ plainto_tsquery(wpgo_search_stem_config(), "+q.searchArg+
-			") OR "+FoldedTitleSQL("title")+" LIKE "+q.searchLikeArg+")")
+		conds = append(conds, "(search @@ "+SimpleTSQuerySQL(q.searchArg)+" OR search_stem @@ "+StemTSQuerySQL(q.searchArg)+
+			" OR "+FoldedTitleSQL("title")+" LIKE "+q.searchLikeArg+")")
 	}
 	if q.ExcludePassworded {
 		conds = append(conds, "coalesce(password, '') = ''")
@@ -525,6 +526,18 @@ func FoldedTitleSQL(col string) string { return "translate(lower(" + col + "), '
 // FoldedTitleSQL, for search terms matched against folded text or the folded search vectors.
 func FoldedArgSQL(ph string) string { return "translate(lower(" + ph + "::text), 'ıİ̇', 'ii')" }
 
+// SimpleTSQuerySQL is the tsquery of a search term (a folded placeholder, FoldedArgSQL) against the
+// 'simple' search vector. It is a scalar subquery so PostgreSQL builds the tsquery once per statement
+// (an InitPlan) instead of once per row it filters or ranks: with a common word that matches most
+// posts, parsing the query again for every row doubled the cost of a search page.
+func SimpleTSQuerySQL(arg string) string { return "(SELECT plainto_tsquery('simple', " + arg + "))" }
+
+// StemTSQuerySQL is SimpleTSQuerySQL for search_stem, through the site language's stemmer (migration
+// 0101). wpgo_search_stem_config() reads search_stem_state; here it runs once per statement too.
+func StemTSQuerySQL(arg string) string {
+	return "(SELECT plainto_tsquery(wpgo_search_stem_config(), " + arg + "))"
+}
+
 func (q *PostQuery) orderBy() string {
 	dir := "DESC"
 	if strings.EqualFold(q.Order, "asc") {
@@ -534,9 +547,14 @@ func (q *PostQuery) orderBy() string {
 	if q.datedOnly() {
 		col = "published_at" // published, private and scheduled posts always have a date (migration 0032)
 	}
+	if q.Search != "" && q.OrderBy == "relevance" && q.broadSearch {
+		// A term found in most posts: ranking every match by content would read and score each post's
+		// two search vectors on every page view. Order like WordPress does for every search instead.
+		return "(" + FoldedTitleSQL("title") + " LIKE " + q.searchLikeArg + ") DESC, " + col + " " + dir + ", id " + dir
+	}
 	if q.Search != "" && q.OrderBy == "relevance" {
 		// WordPress 6.x puts title matches first; ts_rank uses the A/B/C weights of the search vector.
-		return "(" + FoldedTitleSQL("title") + " LIKE " + q.searchLikeArg + ") DESC, (ts_rank(search, plainto_tsquery('simple', " + q.searchArg + ")) + coalesce(ts_rank(search_stem, plainto_tsquery(wpgo_search_stem_config(), " + q.searchArg + ")), 0)) DESC, " + col + " " + dir + ", id " + dir
+		return "(" + FoldedTitleSQL("title") + " LIKE " + q.searchLikeArg + ") DESC, (ts_rank(search, " + SimpleTSQuerySQL(q.searchArg) + ") + coalesce(ts_rank(search_stem, " + StemTSQuerySQL(q.searchArg) + "), 0)) DESC, " + col + " " + dir + ", id " + dir
 	}
 	switch q.OrderBy {
 	case "title":
@@ -609,6 +627,7 @@ func (s *Store) QueryPosts(ctx context.Context, q PostQuery) ([]*Post, int, erro
 		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM posts WHERE `+where, args...).Scan(&total); err != nil {
 			return nil, 0, err
 		}
+		q.broadSearch = q.Search != "" && total > SearchRankLimit
 	}
 	cols := postCols
 	if q.NoContent {
@@ -1283,6 +1302,10 @@ const (
 
 // SearchTimeout bounds a QueryPosts call that searches.
 var SearchTimeout = 5 * time.Second
+
+// SearchRankLimit is the number of matches above which a relevance search orders by title match
+// and date (as WordPress does) instead of ranking each match by its content.
+var SearchRankLimit = 300
 
 // normalizeSearch caps the search string and splits off WordPress-style "-term" exclusions. The returned search
 // keeps the remaining terms in order, deduplicated; a quoted phrase is kept as typed.
