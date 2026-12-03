@@ -274,6 +274,9 @@ func (s *Server) install(ctx context.Context, v installView) error {
 	values["blog_public"] = !v.Discourage
 	values["wp_page_for_privacy_policy"] = privacyID
 	values["fresh_site"] = true
+	// A fresh site never had the old builder: without this, the first restart after the owner turns
+	// Pursae Web Builder on would read that as old-builder use and show the upgrade notice (wbUpgrade).
+	values[wbUpgradedOption] = true
 	if err := s.settings.Set(ctx, values); err != nil {
 		return err
 	}
