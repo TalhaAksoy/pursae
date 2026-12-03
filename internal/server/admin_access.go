@@ -54,13 +54,31 @@ func emailChangeLink(c *gin.Context) bool {
 		(p == "/wp-admin/profile" || p == "/wp-admin/profile.php") && c.Query("newuseremail") != ""
 }
 
-// frontEndHome is where a front-end member goes instead of wp-admin: the forum account page while
-// Pursae Forum is on, otherwise the home page.
-func (s *Server) frontEndHome(c *gin.Context) string {
+// frontEndHome is where a front-end member u goes instead of wp-admin: My Account while Pursae Commerce
+// is on for a store customer or a member of a Memberships plan (WooCommerce's prevent-admin-access target)
+// and for everyone when the forum is off; the forum account page while Pursae Forum is on; otherwise the
+// home page.
+func (s *Server) frontEndHome(c *gin.Context, u *store.User) string {
+	if s.gooOn() && (!s.forumOn() || s.gooStoreMember(c, u)) {
+		return s.gooAccountURL(c.Request.Context(), "")
+	}
 	if s.forumOn() {
 		return s.forumURL(c, "account")
 	}
 	return s.links(c).HomeURL("/")
+}
+
+// gooStoreMember reports whether u is a store customer or holds an active Memberships plan.
+func (s *Server) gooStoreMember(c *gin.Context, u *store.User) bool {
+	if u == nil {
+		return false
+	}
+	for _, r := range u.Roles {
+		if r == "customer" {
+			return true
+		}
+	}
+	return len(s.gmemAccessPlans(c.Request.Context(), u.ID)) > 0
 }
 
 // denyFrontEndAdmin answers a front-end member's wp-admin request: a redirect for a page view, 403 for
@@ -70,7 +88,7 @@ func (s *Server) denyFrontEndAdmin(c *gin.Context, u *store.User) bool {
 		return false
 	}
 	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-		c.Redirect(http.StatusFound, s.frontEndHome(c))
+		c.Redirect(http.StatusFound, s.frontEndHome(c, u))
 	} else {
 		c.String(http.StatusForbidden, "Sorry, you are not allowed to access this page.")
 	}
