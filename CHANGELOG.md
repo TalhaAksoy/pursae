@@ -33,7 +33,7 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   the request's context to the renderer's catalog, section and design calls, so an agent request that ends
   stops waiting for a shared render runtime instead of holding a queue slot for up to 30 seconds. A catalog
   answer that was refused or cut short is no longer kept, so the next call asks again instead of repeating
-  the same error until the process restarts.
+  the same error until the process restarts. Site and code imports still run to the end once started.
 
 ## [0.6.6] - 2026-12-02
 

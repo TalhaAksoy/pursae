@@ -49,6 +49,7 @@ type ServerRenderer struct {
 	catMu     sync.Mutex
 	catFilled bool
 	cat       json.RawMessage
+	catGate   chan struct{} // one caller renders the catalog at a time; the others wait for its answer
 
 	lastUse atomicTime
 	waiting atomic.Int32 // callers queued for a runtime (ssrMaxWaiting)
@@ -122,7 +123,7 @@ func NewServerRenderer(bundle []byte, size int) (*ServerRenderer, error) {
 	if size < 1 {
 		size = 1
 	}
-	r := &ServerRenderer{prog: prog, pool: make(chan *goja.Runtime, size), timeout: 20 * time.Second}
+	r := &ServerRenderer{prog: prog, pool: make(chan *goja.Runtime, size), timeout: 20 * time.Second, catGate: make(chan struct{}, 1)}
 	for i := 0; i < size; i++ {
 		r.pool <- nil // runtimes are created lazily
 	}
@@ -171,25 +172,36 @@ func (r *ServerRenderer) Catalog() (json.RawMessage, error) {
 
 // CatalogContext is Catalog bound to ctx. Only a successful answer is kept: a caller that goes away,
 // or one refused because the queue is full, leaves the cache empty so the next caller asks again.
+// One caller renders the catalog at a time (catGate) and the others wait for its answer, each still
+// free to leave when its own ctx ends.
 func (r *ServerRenderer) CatalogContext(ctx context.Context) (json.RawMessage, error) {
-	r.catMu.Lock()
-	if r.catFilled {
-		cat := r.cat
-		r.catMu.Unlock()
+	if cat, ok := r.cachedCatalog(); ok {
 		return cat, nil
 	}
-	r.catMu.Unlock()
+	select {
+	case r.catGate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-r.catGate }()
+	if cat, ok := r.cachedCatalog(); ok { // filled while this caller waited
+		return cat, nil
+	}
 	out, err := r.invokeCtx(ctx, "__wbCatalog")
 	if err != nil {
 		return nil, err
 	}
 	cat := json.RawMessage(out)
 	r.catMu.Lock()
-	if !r.catFilled {
-		r.cat, r.catFilled = cat, true
-	}
+	r.cat, r.catFilled = cat, true
 	r.catMu.Unlock()
 	return cat, nil
+}
+
+func (r *ServerRenderer) cachedCatalog() (json.RawMessage, bool) {
+	r.catMu.Lock()
+	defer r.catMu.Unlock()
+	return r.cat, r.catFilled
 }
 
 // CreateSection builds one complete section from a short spec (bundle __wbCreate): the editor's own

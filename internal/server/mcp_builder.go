@@ -828,7 +828,9 @@ func mcpWBEditPage(s *Server, c *gin.Context, args map[string]any) (any, error) 
 			return nil, err
 		}
 	} else if doc.Site == nil {
-		doc.Site, _ = mcpSite(c.Request.Context(), r, nil, nil)
+		if doc.Site, err = mcpSite(c.Request.Context(), r, nil, nil); err != nil {
+			return nil, err // the request ended: save nothing rather than a document without site settings
+		}
 	}
 	return s.mcpSaveDoc(c, id, d, doc, page, argObj(args, "page"), status, warnings)
 }

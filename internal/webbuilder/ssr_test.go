@@ -227,3 +227,35 @@ func TestServerCatalogRetriesAfterBusy(t *testing.T) {
 		t.Fatalf("catalog after a busy answer: %.200s", cat)
 	}
 }
+
+// Callers that ask for the catalog at the same time get one rendering of it: the first renders,
+// the others wait for its answer.
+func TestServerCatalogRenderedOnce(t *testing.T) {
+	r, err := NewServerRenderer([]byte(`var n = 0;
+function __wbRender(d, o) { return ""; }
+function __wbCatalog() { n++; return "{\"renders\":" + n + "}"; }`), 1) // one runtime: renders are counted in its n
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	got := make(chan string, 16)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cat, err := r.CatalogContext(context.Background())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			got <- string(cat)
+		}()
+	}
+	wg.Wait()
+	close(got)
+	for cat := range got {
+		if cat != `{"renders":1}` {
+			t.Fatalf("a caller got %s: the catalog was rendered more than once", cat)
+		}
+	}
+}
