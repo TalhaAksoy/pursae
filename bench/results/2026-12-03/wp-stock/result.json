@@ -1,0 +1,419 @@
+{
+ "label": "WordPress stock (OPcache)",
+ "php": {
+  "php": "8.3.36",
+  "opcache": true,
+  "jit": {
+   "enabled": true,
+   "on": true,
+   "kind": 5,
+   "opt_level": 4,
+   "opt_flags": 6,
+   "buffer_size": 134217712,
+   "buffer_free": 133807088
+  }
+ },
+ "pages": {
+  "rest-posts": {
+   "url": "/wp-json/wp/v2/posts",
+   "bytes": 48081,
+   "title": null,
+   "cache": null
+  },
+  "admin-editor": {
+   "url": "/wp-admin/post.php?post=1&action=edit",
+   "bytes": 726046,
+   "title": "Edit Post &#8220;Hello world!&#8221; &lsaquo; Bench &#8212; WordPress",
+   "cache": null
+  },
+  "home": {
+   "url": "/",
+   "bytes": 130821,
+   "title": "Bench",
+   "cache": null
+  },
+  "single": {
+   "url": "/hello-world/",
+   "bytes": 89673,
+   "title": "Hello world! &#8211; Bench",
+   "cache": null
+  },
+  "search": {
+   "url": "/?s=garden",
+   "bytes": 140835,
+   "title": "Search Results for &#8220;garden&#8221; &#8211; Bench",
+   "cache": null
+  },
+  "admin-posts": {
+   "url": "/wp-admin/edit.php",
+   "bytes": 189083,
+   "title": "Posts &lsaquo; Bench &#8212; WordPress",
+   "cache": null
+  }
+ },
+ "load": {
+  "rest-posts": {
+   "median": {
+    "rps": 75.8,
+    "requests": 1520,
+    "ttfb_p50": 118.97,
+    "ttfb_p95": 180.09,
+    "ttfb_p99": 200.91,
+    "p50": 119.5,
+    "p95": 180.39,
+    "p99": 201.06,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 66.0,
+     "requests": 1327,
+     "ttfb_p50": 132.7,
+     "ttfb_p95": 217.42,
+     "ttfb_p99": 401.16,
+     "p50": 134.51,
+     "p95": 217.6,
+     "p99": 401.5,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 75.8,
+     "requests": 1520,
+     "ttfb_p50": 118.97,
+     "ttfb_p95": 180.09,
+     "ttfb_p99": 200.91,
+     "p50": 119.5,
+     "p95": 180.39,
+     "p99": 201.06,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 77.5,
+     "requests": 1555,
+     "ttfb_p50": 116.68,
+     "ttfb_p95": 175.14,
+     "ttfb_p99": 186.86,
+     "p50": 117.28,
+     "p95": 175.6,
+     "p99": 187.02,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "admin-editor": {
+   "median": {
+    "rps": 22.1,
+    "requests": 452,
+    "ttfb_p50": 402.33,
+    "ttfb_p95": 506.49,
+    "ttfb_p99": 611.56,
+    "p50": 432.62,
+    "p95": 575.11,
+    "p99": 682.69,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 20.9,
+     "requests": 427,
+     "ttfb_p50": 411.11,
+     "ttfb_p95": 593.9,
+     "ttfb_p99": 630.83,
+     "p50": 478.51,
+     "p95": 613.42,
+     "p99": 684.52,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 22.1,
+     "requests": 452,
+     "ttfb_p50": 402.33,
+     "ttfb_p95": 506.49,
+     "ttfb_p99": 611.56,
+     "p50": 432.62,
+     "p95": 575.11,
+     "p99": 682.69,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 23.1,
+     "requests": 468,
+     "ttfb_p50": 396.52,
+     "ttfb_p95": 488.24,
+     "ttfb_p99": 508.23,
+     "p50": 417.97,
+     "p95": 510.86,
+     "p99": 552.86,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "home": {
+   "median": {
+    "rps": 48.3,
+    "requests": 973,
+    "ttfb_p50": 198.98,
+    "ttfb_p95": 280.97,
+    "ttfb_p99": 299.23,
+    "p50": 200.08,
+    "p95": 282.16,
+    "p99": 303.07,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 48.3,
+     "requests": 973,
+     "ttfb_p50": 199.15,
+     "ttfb_p95": 280.97,
+     "ttfb_p99": 299.23,
+     "p50": 200.52,
+     "p95": 282.16,
+     "p99": 300.15,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 51.3,
+     "requests": 1035,
+     "ttfb_p50": 193.74,
+     "ttfb_p95": 230.74,
+     "ttfb_p99": 294.67,
+     "p50": 194.71,
+     "p95": 265.52,
+     "p99": 303.07,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 47.4,
+     "requests": 965,
+     "ttfb_p50": 198.98,
+     "ttfb_p95": 297.4,
+     "ttfb_p99": 360.1,
+     "p50": 200.08,
+     "p95": 299.4,
+     "p99": 372.49,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "single": {
+   "median": {
+    "rps": 54.8,
+    "requests": 1102,
+    "ttfb_p50": 185.82,
+    "ttfb_p95": 249.19,
+    "ttfb_p99": 291.35,
+    "p50": 187.65,
+    "p95": 257.26,
+    "p99": 292.86,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 51.4,
+     "requests": 1033,
+     "ttfb_p50": 189.64,
+     "ttfb_p95": 272.99,
+     "ttfb_p99": 319.92,
+     "p50": 191.13,
+     "p95": 274.39,
+     "p99": 320.94,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 56.6,
+     "requests": 1140,
+     "ttfb_p50": 180.3,
+     "ttfb_p95": 222.0,
+     "ttfb_p99": 291.13,
+     "p50": 182.67,
+     "p95": 232.52,
+     "p99": 292.73,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 54.8,
+     "requests": 1102,
+     "ttfb_p50": 185.82,
+     "ttfb_p95": 249.19,
+     "ttfb_p99": 291.35,
+     "p50": 187.65,
+     "p95": 257.26,
+     "p99": 292.86,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "search": {
+   "median": {
+    "rps": 47.6,
+    "requests": 962,
+    "ttfb_p50": 202.65,
+    "ttfb_p95": 268.6,
+    "ttfb_p99": 315.1,
+    "p50": 203.74,
+    "p95": 270.5,
+    "p99": 317.21,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 44.9,
+     "requests": 908,
+     "ttfb_p50": 207.99,
+     "ttfb_p95": 289.22,
+     "ttfb_p99": 315.1,
+     "p50": 209.55,
+     "p95": 290.48,
+     "p99": 317.21,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 48.2,
+     "requests": 974,
+     "ttfb_p50": 198.97,
+     "ttfb_p95": 267.57,
+     "ttfb_p99": 372.95,
+     "p50": 199.87,
+     "p95": 269.9,
+     "p99": 374.48,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 47.6,
+     "requests": 962,
+     "ttfb_p50": 202.65,
+     "ttfb_p95": 268.6,
+     "ttfb_p99": 279.59,
+     "p50": 203.74,
+     "p95": 270.5,
+     "p99": 281.2,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "admin-posts": {
+   "median": {
+    "rps": 50.1,
+    "requests": 1013,
+    "ttfb_p50": 166.35,
+    "ttfb_p95": 203.92,
+    "ttfb_p99": 267.44,
+    "p50": 194.31,
+    "p95": 267.3,
+    "p99": 294.67,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 52.4,
+     "requests": 1055,
+     "ttfb_p50": 142.01,
+     "ttfb_p95": 196.64,
+     "ttfb_p99": 219.93,
+     "p50": 192.71,
+     "p95": 256.95,
+     "p99": 286.94,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 49.8,
+     "requests": 1003,
+     "ttfb_p50": 166.35,
+     "ttfb_p95": 214.64,
+     "ttfb_p99": 276.22,
+     "p50": 194.31,
+     "p95": 282.54,
+     "p99": 355.02,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 50.1,
+     "requests": 1013,
+     "ttfb_p50": 170.85,
+     "ttfb_p95": 203.92,
+     "ttfb_p99": 267.44,
+     "p50": 195.84,
+     "p95": 267.3,
+     "p99": 294.67,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  }
+ },
+ "versions": {
+  "wordpress": "7.1.4",
+  "php": "8.3.36",
+  "opcache": "on",
+  "mariadb": "11.4.13-MariaDB-ubu2404",
+  "nginx": "1.27 (nginx:1.27-alpine)",
+  "plugins": [
+   {
+    "name": "advanced-custom-fields",
+    "version": "6.8.11"
+   },
+   {
+    "name": "contact-form-7",
+    "version": "6.2.4.1"
+   },
+   {
+    "name": "elementor",
+    "version": "4.3.6"
+   },
+   {
+    "name": "polylang",
+    "version": "3.9.2"
+   },
+   {
+    "name": "redis-cache",
+    "version": "3.0.0"
+   },
+   {
+    "name": "woocommerce",
+    "version": "11.2.2"
+   },
+   {
+    "name": "wordpress-importer",
+    "version": "0.9.7"
+   },
+   {
+    "name": "wp-super-cache",
+    "version": "3.1.5"
+   },
+   {
+    "name": "wordpress-seo",
+    "version": "28.8"
+   }
+  ],
+  "theme": [
+   {
+    "name": "twentytwentyfive",
+    "version": "1.5"
+   }
+  ]
+ }
+}
