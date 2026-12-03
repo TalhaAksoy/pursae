@@ -12,6 +12,11 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- Product add-on uploads are bounded before they are read: an anonymous `POST` to the add-on upload URL is
+  limited to the store's own upload size (`max_upload_mb` plus multipart room, 8 MB at least) from the
+  start of the request, so a larger body is answered `413` without being parsed. The store's own limit is
+  unchanged for smaller uploads and for signed-in users.
+
 - Pursae Contact Form: duplicating a form now filters the copied template with the capabilities of the user
   who copies it, so a user without `unfiltered_html` cannot keep markup in the new form that the same user
   could not save itself. The source form keeps its template, and an account holding `unfiltered_html` still
