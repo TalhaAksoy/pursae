@@ -168,7 +168,7 @@ func TestWBPublishEndedRequestStoresNothing(t *testing.T) {
 	release() // the publish may finish now
 
 	rec, took := served.wait(t)
-	if rec.Code < 300 {
+	if rec.Code != 499 || !bytes.Contains(rec.Body.Bytes(), []byte("wb_publish_cancelled")) {
 		t.Errorf("a publish whose request ended answered %d after %v: %.300s", rec.Code, took, rec.Body.String())
 	}
 	if answer := rec.Body.String(); bytes.Contains([]byte(answer), []byte(`"rev"`)) {
@@ -238,9 +238,16 @@ func wbSlowDocJSON(t *testing.T, repeats int) []byte {
 	return raw
 }
 
+// wbRenderProbeWait is how long the readiness probe of wbWaitRuntimesTaken waits for a runtime
+// before it gives up: long enough to be past the renderer's own bookkeeping, short enough to poll
+// often.
+const wbRenderProbeWait = 20 * time.Millisecond
+
 // wbHoldRenderers keeps both pooled runtimes busy with a slow render and, with queued > 0, that many
-// more callers waiting for one (past the renderer's own queue, further callers are refused as busy).
-// The returned function releases everything.
+// more callers waiting for one (queued must be past the renderer's own queue bound, whose further
+// callers are refused as busy). It returns once the renderer itself shows that state, so a caller
+// started afterwards is sure to wait for a runtime (or to be refused). The returned function releases
+// everything.
 func wbHoldRenderers(t *testing.T, srv *Server, queued int) func() {
 	t.Helper()
 	r, err := webbuilder.SharedServerRenderer(srv.web)
@@ -256,16 +263,53 @@ func wbHoldRenderers(t *testing.T, srv *Server, queued int) func() {
 		wg.Add(1)
 		go func() { defer wg.Done(); _, _ = r.RenderContext(holdCtx, slow, opts) }()
 	}
-	time.Sleep(100 * time.Millisecond) // both runtimes taken
+	wbWaitRuntimesTaken(t, r, opts) // both runtimes taken
+	// A waiter refused as busy found the queue full of other waiters, and it stays full while the
+	// holders run. Probing for that refusal here would take a queue slot itself, so the waiters report
+	// it: with queued past the bound, the callers beyond it are the ones refused.
+	refused := make(chan struct{}, queued)
 	for i := 0; i < queued; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, _ = r.RenderContext(waitCtx, []byte(`{}`), opts) }()
+		go func() {
+			defer wg.Done()
+			if _, err := r.RenderContext(waitCtx, []byte(`{}`), opts); errors.Is(err, webbuilder.ErrServerRenderBusy) {
+				select {
+				case refused <- struct{}{}:
+				default:
+				}
+			}
+		}()
 	}
-	time.Sleep(100 * time.Millisecond)
+	if queued > 0 {
+		select {
+		case <-refused:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the renderers' queue did not fill")
+		}
+	}
 	return func() {
 		stopWaiters()
 		stopHolds()
 		wg.Wait()
+	}
+}
+
+// wbWaitRuntimesTaken polls the renderer with a probe that gives up after wbRenderProbeWait until both
+// pooled runtimes are taken: the probe then waits for one until its own context ends
+// (context.DeadlineExceeded) instead of rendering.
+func wbWaitRuntimesTaken(t *testing.T, r *webbuilder.ServerRenderer, opts webbuilder.ServerRenderOptions) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		ctx, stop := context.WithTimeout(context.Background(), wbRenderProbeWait)
+		_, err := r.RenderContext(ctx, []byte(`{}`), opts)
+		stop()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("both render runtimes were not taken: %v", err)
+		}
 	}
 }
 
@@ -369,4 +413,46 @@ func TestWBKeptSectionsEndedRequestStoresNothing(t *testing.T) {
 		t.Errorf("publish whose request ended: %d %.300s", rec.Code, rec.Body.String())
 	}
 	wbUnchanged(t, srv, post, before, beforeRevs)
+}
+
+// A publish that asks for its own server render (serverRender) and whose request ends while that
+// render waits for a runtime stores nothing: wbServerRenderInto answers 499 wb_publish_cancelled.
+func TestWBServerRenderEndedRequestStoresNothing(t *testing.T) {
+	srv, _, admin := wbrStart(t)
+	ctx := context.Background()
+	page := wbrPost(t, srv, "page", "Render Page", "draft", 1)
+	doc, render := wbrFixture(t, "initial")
+	first := wbrPublishBody(doc, render, 0, "publish", nil)
+	first["serverRender"] = true
+	if code, v, _ := admin.do(http.MethodPost, wbrDocPath(page.ID, "/publish"), first, nil); code != http.StatusOK {
+		t.Fatalf("first publish: %d %v", code, v)
+	}
+	before, err := srv.store.WebBuilder().Doc(ctx, page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeRevs := wbRevisionCount(t, srv, page.ID)
+	stored, err := srv.store.GetPost(ctx, page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := wbHoldRenderers(t, srv, 0) // both runtimes taken: the publish's render has to wait
+	defer release()
+	ts, served := newWBRecorderServer(t, srv.Handler())
+	reqCtx, cancel := context.WithCancel(context.Background())
+	second := wbrPublishBody(doc, render, before.Rev, "draft", map[string]any{"title": "Render Page v2", "slug": "render-page"})
+	second["serverRender"] = true
+	wbPublishRequest(t, admin.c, reqCtx, ts.URL, page.ID, admin.nonce, second)
+	time.Sleep(200 * time.Millisecond) // the publish reached its server render and waits for a runtime
+	cancel()
+	rec, took := served.wait(t)
+	if rec.Code != 499 || !bytes.Contains(rec.Body.Bytes(), []byte("wb_publish_cancelled")) {
+		t.Errorf("a publish whose server render waited answered %d after %v: %.300s", rec.Code, took, rec.Body.String())
+	}
+	wbUnchanged(t, srv, page, before, beforeRevs)
+	if after, err := srv.store.GetPost(ctx, page.ID); err != nil {
+		t.Fatal(err)
+	} else if after.Status != stored.Status {
+		t.Errorf("post status after the ended request: %q, want %q", after.Status, stored.Status)
+	}
 }

@@ -235,9 +235,12 @@ func (r *ServerRenderer) invokeCtx(ctx context.Context, name string, args ...str
 			return "", err
 		}
 	}
-	timer := time.AfterFunc(r.timeout, func() { vm.Interrupt("timeout") })
-	stop := context.AfterFunc(ctx, func() { vm.Interrupt("canceled") }) // the caller went away
-	out, err := r.call(vm, name, args)
+	// The two callbacks below read the runtime that is running this call; they must not see the pool
+	// slot cleared afterwards, so they get it through on its own variable.
+	on := vm
+	timer := time.AfterFunc(r.timeout, func() { on.Interrupt("timeout") })
+	stop := context.AfterFunc(ctx, func() { on.Interrupt("canceled") }) // the caller went away
+	out, err := r.call(on, name, args)
 	if !timer.Stop() || !stop() {
 		vm = nil // interrupted: never reuse a runtime stopped mid-run
 	}
