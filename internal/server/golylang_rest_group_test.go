@@ -112,6 +112,62 @@ func TestGolylangRESTTranslationsRefusedOnCreate(t *testing.T) {
 	}
 }
 
+// A create whose map names a post the caller may edit but whose group holds a post the caller may not
+// edit is refused before the insert, so the unlisted group member keeps its group and no post is
+// stored.
+func TestGolylangRESTTranslationsRefusedOnCreateNamedGroup(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ac := pllAuthor(t, srv, base, "writer")
+	ownEN, _ := pllCreatePost(t, ac, base, "?lang=en", "Writer English")
+	adminFR, _ := pllCreatePost(t, c, base, "?lang=fr", "Admin French")
+	pllR2Link(t, c, base, ownEN, map[string]int64{"fr": adminFR})
+
+	code, obj, _ := pllREST(t, ac, base, http.MethodPost,
+		"/wp-json/wp/v2/posts?lang=fr&translations[en]="+itoa64(ownEN),
+		map[string]any{"title": "Writer new French"})
+	if code != http.StatusForbidden || obj["code"] != "rest_forbidden" {
+		t.Fatalf("create naming the caller's post of a group it cannot edit: %d %v", code, obj)
+	}
+	var n int
+	if err := srv.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM posts WHERE title = $1`, "Writer new French").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("the refused create stored %d posts", n)
+	}
+	if got := pllGroup(t, srv, ownEN); got["en"] != ownEN || got["fr"] != adminFR || len(got) != 2 {
+		t.Errorf("the administrator's post left the named post's group: %v", got)
+	}
+	if got := pllGroup(t, srv, adminFR); got["en"] != ownEN || got["fr"] != adminFR || len(got) != 2 {
+		t.Errorf("the administrator's group after the refused create: %v", got)
+	}
+}
+
+// A create whose map names a post of the new post's own language is not checked there: the save leaves
+// that entry out, so it moves nothing and the create answers 201 with the group unchanged.
+func TestGolylangRESTTranslationsCreateOwnLanguageEntrySkipped(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ac := pllAuthor(t, srv, base, "writer")
+	adminFR, _ := pllCreatePost(t, c, base, "?lang=fr", "Admin French")
+
+	code, obj, _ := pllREST(t, ac, base, http.MethodPost,
+		"/wp-json/wp/v2/posts?lang=fr&translations[fr]="+itoa64(adminFR),
+		map[string]any{"title": "Writer new French"})
+	if code != http.StatusCreated {
+		t.Fatalf("create with an entry of the new post's own language: %d %v", code, obj)
+	}
+	nid, _ := obj["id"].(float64)
+	if nid == 0 {
+		t.Fatalf("the create stored no post: %v", obj)
+	}
+	if got := pllGroup(t, srv, int64(nid)); len(got) != 1 || got["fr"] != int64(nid) {
+		t.Errorf("the own-language entry changed the new post's group: %v", got)
+	}
+	if got := pllGroup(t, srv, adminFR); len(got) != 1 || got["fr"] != adminFR {
+		t.Errorf("the own-language entry changed the administrator's group: %v", got)
+	}
+}
+
 // A refused map applies none of its entries: the editable entry of a map whose other entry names a
 // post the caller may not edit stays unwritten.
 func TestGolylangRESTTranslationsRefusedAppliesNothing(t *testing.T) {
