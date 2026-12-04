@@ -57,6 +57,10 @@ describe('initial document: draft preference', () => {
     expect(n.actions.map((a) => a.id)).toEqual(['keep', 'discard'])
     host.ui.answer(n.id, 'discard')
     await vi.advanceTimersByTimeAsync(0)
+    const sure = host.ui.getState().notices.find((x) => x.key === 'draft')!
+    expect(sure.actions.map((a) => a.id)).toEqual(['discard', 'cancel'])
+    host.ui.answer(sure.id, 'discard')
+    await vi.advanceTimersByTimeAsync(0)
     expect(m.find('DELETE', AUTOSAVE)).toHaveLength(1)
     expect(reload).toHaveBeenCalled()
     host.dispose()
@@ -80,6 +84,8 @@ describe('initial document: draft preference', () => {
     const host = createCmsHost(makeBoot({ draft }), { fetch: m.fetch, local: null, reload: vi.fn() })
     await host.start()
     void host.autosaver.save(makeDoc('edit'), PAGE).catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(0)
+    host.ui.answer(host.ui.getState().notices.find((x) => x.key === 'draft')!.id, 'discard')
     await vi.advanceTimersByTimeAsync(0)
     host.ui.answer(host.ui.getState().notices.find((x) => x.key === 'draft')!.id, 'discard')
     await vi.advanceTimersByTimeAsync(0)
@@ -246,7 +252,7 @@ describe('autosave', () => {
   it('rejects with a readable message when the save fails, and retries on the next change', async () => {
     const { m, host } = setup([restErr(500, 'db_error', {}, 'Database down'), { json: { savedAt: 'x', rev: 3 } }])
     const p = host.saveDraft(makeDoc('1'), PAGE)
-    const r = expect(p).rejects.toThrow('Changes could not be saved: Database down')
+    const r = expect(p).rejects.toThrow('Changes could not be saved: Something went wrong. Your work is safe; try again in a moment.')
     await vi.advanceTimersByTimeAsync(0)
     await r
     await Promise.all([host.saveDraft(makeDoc('2'), PAGE), vi.advanceTimersByTimeAsync(AUTOSAVE_MIN_MS)])
@@ -417,7 +423,7 @@ describe('media', () => {
 
   it('surfaces the server error message', async () => {
     const { host: h } = host({}, restErr(500, 'rest_upload_unknown_error', {}, 'Disk full'))
-    await expect(h.media.upload(png(), 'image')).rejects.toThrow('a.png: Disk full')
+    await expect(h.media.upload(png(), 'image')).rejects.toThrow('a.png: Something went wrong. Your work is safe; try again in a moment.')
   })
 
   it('pick opens the host media dialog and resolves with the choice', async () => {

@@ -23,7 +23,8 @@
     "0021-mixed-frames.patch": "977b6afc9d52873b2b5cc47c9fa3b143f57bf07c4d186bf2833b191f72bbbcb8",
     "0022-site-style.patch": "86404c2bcb038d36555f442d9c0dda7919cfa08b535c95383a0dc5fa9d86fb79",
     "0023-dropdown-menus.patch": "746bdd651fc0cd4bcce4207960875dc6ddf821247f46dba5781ba6c03191bdb0",
-    "0024-basic-seam.patch": "43a5ed4fa4670e758edc8014b7cab02eab758544e54abce194dfd1fd0e8bcaff"
+    "0024-basic-seam.patch": "43a5ed4fa4670e758edc8014b7cab02eab758544e54abce194dfd1fd0e8bcaff",
+    "0025-beginner-safety.patch": "9cea209b7d43a949587cb582226e1b9da75bfa549485183e9c1e4f272dcc227e"
   },
   "apiVersion": 2,
   "rendererVersion": 1

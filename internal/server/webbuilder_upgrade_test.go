@@ -243,3 +243,25 @@ func TestWebBuilderUpgradeKeepsHelloPursae(t *testing.T) {
 		t.Errorf("old theme: now %s, previous %q", got, srv.settings.String(wbPreviousThemeOption))
 	}
 }
+
+// TestWebBuilderUpgradeFreshInstall: a site installed by this version never had the old builder.
+// Turning Pursae Web Builder on and then restarting (wbUpgrade runs at startup) must not show the
+// "replaced by the new builder" notice, which used to read the new builder's switch as old-builder use.
+func TestWebBuilderUpgradeFreshInstall(t *testing.T) {
+	ts, c, srv := testServerBuilderOff(t)
+	installAndLogin(t, ts, c)
+	ctx := context.Background()
+	if !srv.settings.Bool(wbUpgradedOption) {
+		t.Fatal("the installer did not mark the upgrade done")
+	}
+	if err := srv.wbSetActive(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	srv.wbUpgrade(ctx) // the next start
+	if n := srv.settings.Get(wbUpgradeNoticeOption); n != nil {
+		t.Errorf("upgrade notice on a fresh site: %v", n)
+	}
+	if _, body, _ := get(t, c, ts.URL+"/wp-admin/"); strings.Contains(body, "was replaced by the new builder") {
+		t.Error("the Dashboard shows the old-builder notice on a fresh site")
+	}
+}

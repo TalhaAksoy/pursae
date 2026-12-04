@@ -195,7 +195,7 @@ func (t *templates) coreFuncs(s *Server) template.FuncMap {
 			if format == "" {
 				format = s.settings.String("date_format")
 			}
-			return wp.FormatDate(t.In(s.loc()), format)
+			return s.siteDate(t.In(s.loc()), format)
 		},
 		"dateFormat": func() string { return s.settings.String("date_format") },
 		"timeFormat": func() string { return s.settings.String("time_format") },

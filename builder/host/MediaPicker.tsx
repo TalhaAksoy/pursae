@@ -3,11 +3,12 @@
  * search, pagination and upload. Plain React + the editor's Tailwind theme (wp.media is not used:
  * the editor's Tailwind preflight breaks its styles).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react'
 import type { MediaAsset } from '@/builder/host'
 import type { MediaItem } from './contract'
 import { listMedia, type RestClient } from './rest'
 import { thumbUrl, toAsset } from './cms-host'
+import { tn } from './notices-tr'
 
 export interface MediaPickerProps {
   rest: RestClient
@@ -33,6 +34,7 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
   const [selected, setSelected] = useState<MediaItem | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  const [dragging, setDragging] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
 
@@ -58,7 +60,8 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
         })
         .catch((e: unknown) => {
           if (id !== seq.current || (e instanceof DOMException && e.name === 'AbortError')) return
-          setLoad({ state: 'error', message: e instanceof Error && e.message ? e.message : 'The media library could not be loaded.' })
+          console.error('[web-builder] media library', e)
+          setLoad({ state: 'error', message: tn('The media library could not be loaded.') })
         })
       return () => ctl.abort()
     },
@@ -68,10 +71,13 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
   useEffect(() => fetchPage(1, false), [fetchPage])
   useEffect(() => searchRef.current?.focus(), [])
 
-  const onFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    e.target.value = ''
-    if (!f || !upload) return
+  /** Upload button and drag-and-drop share this path; host.media.upload checks type and size again. */
+  const uploadFile = (f: File | undefined) => {
+    if (!f || !upload || uploading) return
+    if (!/^image\//.test(f.type)) {
+      setUploadError(tn('{file} is not an image. Choose a JPG, PNG, GIF, WebP or SVG file.', { file: f.name }))
+      return
+    }
     setUploading(true)
     setUploadError('')
     upload(f)
@@ -81,8 +87,32 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
         setTotal((n) => n + 1)
         setSelected(item)
       })
-      .catch((err: unknown) => setUploadError(err instanceof Error && err.message ? err.message : `${f.name} could not be uploaded.`))
+      .catch((err: unknown) => setUploadError(err instanceof Error && err.message ? err.message : tn('{file} could not be uploaded.', { file: f.name })))
       .finally(() => setUploading(false))
+  }
+
+  const onFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    uploadFile(f)
+  }
+
+  const hasFiles = (e: DragEvent) => !!upload && Array.from(e.dataTransfer?.types ?? []).includes('Files')
+  const onDragOver = (e: DragEvent) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    if (!dragging) setDragging(true)
+  }
+  const onDragLeave = (e: DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+    setDragging(false)
+  }
+  const onDrop = (e: DragEvent) => {
+    if (!upload) return
+    e.preventDefault()
+    setDragging(false)
+    uploadFile(e.dataTransfer?.files?.[0])
   }
 
   const choose = (m: MediaItem | null) => onClose(m ? toAsset(m) : null)
@@ -95,7 +125,7 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
   }
 
   const empty = load.state === 'idle' && items.length === 0
-  const status = useMemo(() => (load.state === 'loading' ? 'Loading…' : load.state === 'error' ? load.message : `${total} image${total === 1 ? '' : 's'}`), [load, total])
+  const status = useMemo(() => (load.state === 'loading' ? tn('Loading…') : load.state === 'error' ? load.message : total === 1 ? tn('1 image') : tn('{n} images', { n: total })), [load, total])
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-6 backdrop-blur-[2px]" onMouseDown={() => onClose(null)}>
@@ -105,28 +135,35 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
         aria-labelledby="wb-media-title"
         onKeyDown={onKey}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex h-[min(640px,85vh)] w-[min(880px,100%)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-ink-850 text-ink-100 shadow-[0_40px_120px_-20px_rgba(0,0,0,.8)]"
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        data-testid="wb-media-dialog"
+        className={(dragging ? 'ring-2 ring-accent ' : '') + 'relative flex h-[min(640px,85vh)] w-[min(880px,100%)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-ink-850 text-ink-100 shadow-[0_40px_120px_-20px_rgba(0,0,0,.8)]'}
       >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-ink-850/85 text-[15px] font-semibold text-white">{tn('Drop an image to upload it')}</div>
+        )}
         <div className="flex items-center gap-3 border-b border-white/[0.07] px-5 py-3.5">
           <h2 id="wb-media-title" className="text-[15px] font-semibold">
-            Media Library
+            {tn('Media Library')}
           </h2>
           <input
             ref={searchRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search images"
-            aria-label="Search images"
+            placeholder={tn('Search images')}
+            aria-label={tn('Search images')}
             className="ml-auto h-9 w-56 rounded-[10px] border border-white/[0.08] bg-ink-800 px-3 text-[13.5px] outline-none placeholder:text-ink-500 focus:border-accent"
           />
           {upload && (
             <label className={'flex h-9 cursor-pointer items-center rounded-[10px] border border-white/15 px-3 text-[13px] font-medium text-ink-200 transition hover:border-accent/60 hover:text-white' + (uploading ? ' pointer-events-none opacity-60' : '')}>
-              {uploading ? 'Uploading…' : 'Upload'}
+              {uploading ? tn('Uploading…') : tn('Upload')}
               <input type="file" accept={accept} className="sr-only" disabled={uploading} onChange={onFile} data-testid="wb-media-upload" />
             </label>
           )}
-          <button type="button" onClick={() => onClose(null)} aria-label="Close" className="grid size-9 place-items-center rounded-[10px] text-ink-300 hover:bg-white/5 hover:text-white">
+          <button type="button" onClick={() => onClose(null)} aria-label={tn('Close')} className="grid size-9 place-items-center rounded-[10px] text-ink-300 hover:bg-white/5 hover:text-white">
             ×
           </button>
         </div>
@@ -139,9 +176,9 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
           {empty ? (
-            <p className="py-16 text-center text-[13.5px] text-ink-400">{search ? `No images match “${search}”.` : 'No images yet. Upload one to get started.'}</p>
+            <p className="py-16 text-center text-[13.5px] text-ink-400">{search ? tn('No images match “{q}”.', { q: search }) : upload ? tn('No images yet. Upload one or drop it here.') : tn('No images yet.')}</p>
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3" role="listbox" aria-label="Images">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3" role="listbox" aria-label={tn('Images')}>
               {items.map((m) => {
                 const on = selected?.id === m.id
                 return (
@@ -163,14 +200,14 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
           {page < totalPages && load.state !== 'loading' && (
             <div className="mt-4 flex justify-center">
               <button type="button" onClick={() => fetchPage(page + 1, true)} className="h-9 rounded-[10px] border border-white/15 px-4 text-[13px] font-medium text-ink-200 hover:border-accent/60 hover:text-white">
-                Load more
+                {tn('Load more')}
               </button>
             </div>
           )}
           {load.state === 'error' && (
             <div className="mt-4 flex justify-center">
               <button type="button" onClick={() => fetchPage(page, page > 1)} className="h-9 rounded-[10px] border border-white/15 px-4 text-[13px] font-medium text-ink-200 hover:border-accent/60 hover:text-white">
-                Retry
+                {tn('Retry')}
               </button>
             </div>
           )}
@@ -181,10 +218,10 @@ export function MediaPicker({ rest, upload, accept, onClose, searchDelay = 300 }
             {status}
           </span>
           <button type="button" onClick={() => onClose(null)} className="ml-auto h-9 rounded-[10px] px-4 text-[13px] font-medium text-ink-300 hover:text-white">
-            Cancel
+            {tn('Cancel')}
           </button>
           <button type="button" disabled={!selected} onClick={() => choose(selected)} className="h-9 rounded-[10px] bg-accent px-4 text-[13px] font-semibold text-white disabled:opacity-50">
-            Use image
+            {tn('Use image')}
           </button>
         </div>
       </div>

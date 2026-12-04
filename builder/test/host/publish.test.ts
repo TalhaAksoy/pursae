@@ -37,7 +37,7 @@ describe('publish payload', () => {
     const { m, host, seen } = setup(ok())
     const doc = makeDoc('pub')
     const r = await host.publish({ doc, page: PAGE })
-    expect(r).toEqual({ message: 'Page published', permalink: 'https://example.test/home/' })
+    expect(r).toEqual({ message: 'Page published', permalink: 'https://example.test/home/', status: 'publish' })
     const c = m.find('POST', PUBLISH)[0]
     expect(c.headers['x-wb-api']).toBe(String(API_VERSION))
     expect(c.headers['x-wp-nonce']).toBe('nonce1')
@@ -71,8 +71,9 @@ describe('publish payload', () => {
     const { host } = setup(ok({ stripped: ['custom-css', 'markup'] }))
     await host.publish({ doc: makeDoc(), page: PAGE })
     const n = host.ui.getState().notices.find((x) => x.tone === 'warning')!
-    expect(n.message).toMatch(/Custom CSS was removed/)
-    expect(n.message).toMatch(/markup was cleaned up/)
+    expect(n.message).toMatch(/custom styles were removed/)
+    expect(n.message).toMatch(/tidied up for safety/)
+    expect(n.message).not.toMatch(/HTML|CSS|server/)
   })
 
   it('refuses a snapshot from another renderer version without posting', async () => {
@@ -85,7 +86,7 @@ describe('publish payload', () => {
   it('reports render failures', async () => {
     const m = mockFetch({})
     const host = createCmsHost(makeBoot(), { fetch: m.fetch, local: null, loadRenderer: async () => ({ renderStaticAsync: async () => { throw new Error('boom') } }) })
-    await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow('The page could not be rendered for publishing: boom')
+    await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow('The page could not be prepared for publishing. Reload the page and try again.')
   })
 
   it('flushes a pending autosave before publishing', async () => {
@@ -204,9 +205,15 @@ describe('publish 409 flows', () => {
     await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow(/Reload the editor/)
   })
 
-  it('422: shows the first validation error', async () => {
+  it('422: a plain message (the validation detail goes to the console)', async () => {
     const { host } = setup(restErr(422, 'wb_invalid_doc', { errors: [{ path: '/doc/sections/0/href', code: 'bad_url', message: 'Link must be http(s)' }, { path: '/x', code: 'too_long', message: 'y' }] }))
-    await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow('The page could not be published: Link must be http(s) (and 1 more)')
+    await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow('Part of this page cannot be published. Undo your last changes and try again.')
+  })
+
+  it('422 wb_server_render_failed (server busy): a plain message, no technical detail', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { host } = setup(restErr(422, 'wb_server_render_failed'))
+    await expect(host.publish({ doc: makeDoc(), page: PAGE })).rejects.toThrow('The page could not be prepared for publishing right now. Wait a few seconds and try again; your changes are kept as a draft.')
   })
 
   it('413: too large', async () => {

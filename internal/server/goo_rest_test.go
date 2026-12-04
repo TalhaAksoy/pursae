@@ -526,6 +526,11 @@ func TestGooAPIV3OrdersAndMore(t *testing.T) {
 	if r := v3("PUT", fmt.Sprintf("/shipping/zones/%d/locations", zid), map[string]any{"locations": []any{map[string]any{"code": "EU", "type": "continent"}, map[string]any{"code": "GB"}}}); len(r.list()) != 2 || gooJS(r.Body, 1, "type") != "country" {
 		t.Errorf("zone locations: %s", r.Raw)
 	}
+	// WooCommerce's documented body is the bare array, sent as application/json.
+	if r := v3("PUT", fmt.Sprintf("/shipping/zones/%d/locations", zid), []any{map[string]any{"code": "TR"}, map[string]any{"code": "DE", "type": "country"}}); r.Code != 200 || len(r.list()) != 2 || gooJS(r.Body, 0, "code") != "TR" {
+		t.Errorf("zone locations as a JSON array: %d %s", r.Code, r.Raw)
+	}
+	_ = v3("PUT", fmt.Sprintf("/shipping/zones/%d/locations", zid), map[string]any{"locations": []any{map[string]any{"code": "EU", "type": "continent"}, map[string]any{"code": "GB"}}})
 	m := v3("POST", fmt.Sprintf("/shipping/zones/%d/methods", zid), map[string]any{"method_id": "flat_rate", "settings": map[string]any{"cost": "9", "title": "Courier"}})
 	if m.Code != 201 || gooJS(m.Body, "settings", "cost", "value") != "9" || gooJS(m.Body, "title") != "Courier" {
 		t.Fatalf("create method: %d %s", m.Code, m.Raw)

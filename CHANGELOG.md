@@ -20,6 +20,37 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   when the request ended while it
   waited, instead of storing a snapshot without those sections' frames and custom CSS.
 
+- **Pursae Commerce subscriptions:** a copy of a subscription read before someone else changed its status
+  can no longer write the old status back, so the hourly renewal job cannot undo a cancellation and charge
+  the card. The job re-reads each due subscription before renewing it.
+- **Deleted customers are never charged:** deleting a user removes their saved payment methods and
+  memberships and cancels their subscriptions; a renewal of an older subscription whose customer is gone
+  cancels it instead of charging.
+- **Stock is not oversold by product saves:** the scheduled-sale job writes only the price columns, and a
+  product save (REST, imports, jobs) that leaves the quantity as it was read keeps the units orders took
+  meanwhile.
+- A refund paid back through the payment provider can no longer be deleted (REST answers 409), so the order
+  cannot be refunded through the provider a second time.
+- Payment provider notifications are marked handled only after they were processed; one whose handling never
+  finished (the process stopped) is handled again by the provider's retry.
+- Switching subscription plans during a free trial or an unpaid period no longer earns proration credit (a
+  downgrade could push the next payment out for months nobody paid for).
+- Front-end requests that fail inside Pursae show WordPress's generic critical-error page instead of the
+  database error text.
+- An install that fails half way can be submitted again: the administrator it created is removed.
+- Timer callbacks (CDN purges, webhook retries, cache preload, telemetry) recover from a panic instead of
+  stopping the server.
+- `update_shipping_method` checks its nonce, as WooCommerce does; the Subscriptions, Pre-Orders and Points and
+  Rewards screens answer 404 while their module is off.
+- WooCommerce REST: `PUT shipping/zones/{id}/locations` accepts the documented bare JSON array.
+
+### Changed
+
+- **A site installed in another language starts in that language:** the default post, page, comment,
+  category, store pages and date/time formats are written in it, and front-end dates use its month names.
+  A Turkish store starts with Turkish lira, Türkiye as its country, Turkish number format and a Türkiye
+  shipping zone with a free flat rate, so the first order has a shipping method.
+
 - Pursae Contact Form: duplicating a form now filters the copied template with the capabilities of the user
   who copies it, so a user without `unfiltered_html` cannot keep markup in the new form that the same user
   could not save itself. The source form keeps its template, and an account holding `unfiltered_html` still

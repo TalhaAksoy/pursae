@@ -325,7 +325,7 @@ func shutdownSandbox(srv *Server, pool *pgxpool.Pool) {
 		srv.Close(ctx)
 		cancel()
 		srv.forgetProcessState()
-		time.AfterFunc(processStateResweep, srv.forgetProcessState)
+		safeAfterFunc("theme preview resweep", processStateResweep, srv.forgetProcessState)
 	}
 	if pool != nil {
 		pool.Close()

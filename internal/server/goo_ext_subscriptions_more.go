@@ -687,7 +687,11 @@ func (s *Server) gooSubsSwitchQuote(ctx context.Context, it *gooCartItem, unit f
 	oldPerDay := old.Total / oldCycle
 	newPerDay := unit * qty / newCycle
 	daysLeft := 0.0
-	if sub.NextPayment != nil && sub.NextPayment.After(now) {
+	// Only a paid period is prorated: days of a free trial or of a period whose renewal order is still
+	// unpaid are no credit (a downgrade would otherwise push the next payment out for days nobody paid
+	// for) and no basis for an upgrade charge.
+	paidPeriod := sub.Status == "active" && (sub.TrialEnd == nil || !sub.TrialEnd.After(now)) && gxaInt64(sub.Meta, "_pending_renewal") == 0
+	if paidPeriod && sub.NextPayment != nil && sub.NextPayment.After(now) {
 		daysLeft = math.Ceil(sub.NextPayment.Sub(now).Hours() / 24)
 	}
 	q.Upgrade = newPerDay > oldPerDay

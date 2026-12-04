@@ -813,6 +813,7 @@ func (s *Server) gooStripeWebhook(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "error")
 		return
 	}
+	s.gooGatewayEventDone(ctx, gooStripeID, ev.ID)
 	c.JSON(http.StatusOK, gin.H{"received": true})
 }
 

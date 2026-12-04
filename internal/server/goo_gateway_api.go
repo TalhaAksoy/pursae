@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -86,14 +87,41 @@ func gooWCAPIRoute(s *Server, c *gin.Context, path string) bool {
 	return true
 }
 
-// gooGatewayEventClaim records a provider notification; false means it was handled before.
+// gooGatewayEventClaim records a provider notification whose handling starts now; false means it was
+// handled before. A notification another request is still handling returns errGooEventBusy (answered
+// with an error, so the provider sends it again); one whose handling started more than
+// gooGatewayEventStale ago and never finished (the process stopped) is claimed again. The caller marks
+// a handled notification with gooGatewayEventDone or releases a failed one with gooGatewayEventRelease.
 func (s *Server) gooGatewayEventClaim(ctx context.Context, gateway, id, typ string) (bool, error) {
-	tag, err := s.store.Pool.Exec(ctx, `INSERT INTO goo_gateway_events (gateway, event_id, event_type) VALUES ($1, $2, $3)
-		ON CONFLICT (gateway, event_id) DO NOTHING`, gateway, id, typ)
+	tag, err := s.store.Pool.Exec(ctx, `INSERT INTO goo_gateway_events (gateway, event_id, event_type, done) VALUES ($1, $2, $3, false)
+		ON CONFLICT (gateway, event_id) DO UPDATE SET received_at = now()
+		WHERE goo_gateway_events.done = false AND goo_gateway_events.received_at < now() - make_interval(secs => $4)`,
+		gateway, id, typ, gooGatewayEventStale.Seconds())
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	var done bool
+	if err := s.store.Pool.QueryRow(ctx, `SELECT done FROM goo_gateway_events WHERE gateway = $1 AND event_id = $2`, gateway, id).Scan(&done); err != nil {
+		return false, err
+	}
+	if !done {
+		return false, errGooEventBusy
+	}
+	return false, nil
+}
+
+// gooGatewayEventStale is how long an unfinished notification is held before a retry may handle it again.
+var gooGatewayEventStale = 5 * time.Minute
+
+// errGooEventBusy is returned by gooGatewayEventClaim while another request handles the notification.
+var errGooEventBusy = errors.New("notification is being handled")
+
+// gooGatewayEventDone marks a claimed notification as handled.
+func (s *Server) gooGatewayEventDone(ctx context.Context, gateway, id string) {
+	_, _ = s.store.Pool.Exec(ctx, `UPDATE goo_gateway_events SET done = true WHERE gateway = $1 AND event_id = $2`, gateway, id)
 }
 
 // gooGatewayEventRelease forgets a notification whose handling failed, so the provider's retry runs.

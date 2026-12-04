@@ -9,7 +9,7 @@ SHORT = {"wp-stock": "WP stock", "wp-tuned": "WP tuned", "wp-plugins": "WP + 6 p
          "pursae-nocache": "Pursae, no cache", "pursae-cache": "Pursae, cache", "pursae-plugins": "Pursae + 6 built-ins"}
 ENDPOINTS = [("home", "Home"), ("single", "Single post"), ("archive", "Category archive"), ("product", "Product"),
              ("search", "Search"), ("rest-posts", "REST posts list"), ("admin-dashboard", "Admin dashboard (logged in)"),
-             ("admin-posts", "Admin post list (logged in)")]
+             ("admin-posts", "Admin post list (logged in)"), ("admin-editor", "Block editor (logged in)")]
 
 
 def fmt(v, nd=0):
@@ -35,7 +35,8 @@ def main(path):
           f"Host: {h.get('cpu')}, {h.get('host_mem_gb', '?')} GB; Docker {h['docker']} with {h['docker_cpus']} CPUs / {h['docker_mem_gb']} GB. "
           f"Load: k6 ({h['k6']}), {p['vus']} virtual users, {p['duration']} per run after a {p['warmup']} warm-up, "
           f"median of {p['runs']} runs. Limits per stack: app 2 CPU / 1 GiB, database 1 CPU / 1 GiB "
-          "(WordPress also gets nginx 1 CPU / 256 MiB and, tuned, Redis 0.5 CPU / 256 MiB).", ""]
+          "(WordPress also gets nginx 1 CPU / 256 MiB and, tuned, Redis 0.5 CPU / 256 MiB)."
+          + (" PHP runs with OPcache + JIT (tracing)." if any((S[x].get("php") or {}).get("jit", {}).get("on") for x in setups) else ""), ""]
     head = ["Endpoint"] + [SHORT[x] for x in setups]
     for metric, title, nd in (("rps", "Throughput (req/s, higher is better)", 0), ("ttfb_p50", "TTFB p50 under load (ms)", 1),
                               ("p95", "Latency p95 under load (ms)", 1), ("p99", "Latency p99 under load (ms)", 1)):

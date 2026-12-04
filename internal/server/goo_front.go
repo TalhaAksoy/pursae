@@ -992,7 +992,7 @@ func (s *Server) gooTplFuncs() template.FuncMap {
 		"country": gooCountryName,
 		"inc":     func(i int) int { return i + 1 },
 		"fdate": func(t time.Time) string {
-			return wp.FormatDate(t.In(s.loc()), s.settings.String("date_format"))
+			return s.siteDate(t.In(s.loc()), s.settings.String("date_format"))
 		},
 		"iso": func(t time.Time) string { return t.Format(time.RFC3339) },
 	}

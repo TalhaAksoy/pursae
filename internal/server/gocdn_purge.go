@@ -214,7 +214,7 @@ func (s *Server) gocdnQueuePurge(st gocdnSettings, urls []string) {
 		if d <= 0 {
 			d = gocdnPurgeDelay
 		}
-		q.timer = time.AfterFunc(d, func() { q.drain(s) })
+		q.timer = safeAfterFunc("cdn purge", d, func() { q.drain(s) })
 	}
 }
 

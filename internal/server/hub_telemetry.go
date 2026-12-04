@@ -82,7 +82,7 @@ func (s *Server) hubEvent(typ, kind, slug, version string) {
 	}
 	n := len(q.list)
 	if q.timer == nil && n < hubEventsBatch {
-		q.timer = time.AfterFunc(hubEventsFlushEvery, func() { s.hubFlushEvents(context.Background()) })
+		q.timer = safeAfterFunc("hub telemetry flush", hubEventsFlushEvery, func() { s.hubFlushEvents(context.Background()) })
 	}
 	q.mu.Unlock()
 	if n >= hubEventsBatch && q.batch.CompareAndSwap(false, true) {
@@ -130,7 +130,7 @@ func (s *Server) hubFlushEvents(ctx context.Context) {
 		if err != nil && retry {
 			q.mu.Lock()
 			if q.timer == nil && len(q.list) > 0 {
-				q.timer = time.AfterFunc(hubEventsFlushEvery, func() { s.hubFlushEvents(context.Background()) })
+				q.timer = safeAfterFunc("hub telemetry flush", hubEventsFlushEvery, func() { s.hubFlushEvents(context.Background()) })
 			}
 			q.mu.Unlock()
 			return

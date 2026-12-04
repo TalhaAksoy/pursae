@@ -9,6 +9,32 @@ Pursae and WordPress, measured on the same machine, the same content, the same t
 container limits. Every config, version and raw result is in the repository under `bench/`; one
 command reruns all of it. Where WordPress wins, the tables say so.
 
+## Latest run (2026-12-03)
+
+WordPress 7.1.4 on PHP 8.3 with OPcache + JIT (tracing) against Pursae 0.6.6; setups `wp-stock`,
+`pursae-nocache` and `pursae-cache`, 10 virtual users, median of 3 × 20 s. `pursae-nocache` was
+measured at commit 27af1e81 (the search fix below); `pursae-cache` at a4f3b646, earlier the same
+day (cached pages, REST and admin screens do not run that code). Raw results and every
+table: [`bench/results/2026-12-03/summary.md`](https://github.com/pursae/pursae/blob/main/bench/results/2026-12-03/summary.md).
+The README charts are drawn from it by `bench/charts.py`.
+
+| Endpoint | WordPress (PHP 8.3 + JIT) | Pursae, no page cache | Pursae Cache |
+|---|---:|---:|---:|
+| Home | 48 | 532 | 36,415 |
+| Single post | 55 | 721 | 32,696 |
+| Search | 48 | 98 | 32,725 |
+| REST posts list | 76 | 1,179 | 1,240 |
+| Admin post list (logged in) | 50 | 271 | 257 |
+| Block editor (logged in) | 22 | 175 | 161 |
+
+Search without the page cache: the first run of the day measured 22 req/s, below WordPress. The
+search term of the benchmark (`garden`) is in 995 of the 1,000 posts, and the search query built its
+tsquery again for every row and ranked every match by both search vectors (simple and stemmed).
+Commit 27af1e81 builds the tsquery once per statement and, above 300 matches, orders title matches
+then date as WordPress does, without content ranking: 98 req/s (p50 99 ms, was 482 ms). The plugin
+setups, memory, cold start, sizes and Lighthouse were
+not rerun; the 2026-11-09 tables below still hold them.
+
 ## Results (2026-11-09)
 
 Apple M2 Pro (32 GB), Docker Desktop 29.7.2 on macOS with 12 CPUs / 7.7 GB for Docker. WordPress 7.1.4,
@@ -215,9 +241,16 @@ make bench BENCH_ARGS="--setups wp-stock,pursae-nocache --runs 1 --duration 5s" 
 ```
 
 `bench/run.py --help` lists the options (`--vus`, `--duration`, `--reuse` to skip seeding, `--keep`
-to leave the stacks up on ports 18081 and 18082). Each setup leaves its raw k6 summaries, query
+to leave the stacks up on ports 18081 and 18082). WordPress runs with OPcache + JIT, checked with a
+probe page before measuring (`--no-php-jit` for OPcache only). After the load tests each setup gets a
+scaling sweep: the home page at 1, 8, 32, 64 and 128 concurrent requests and the REST posts list at
+128 (`--scaling`, `--scaling-duration`, `--no-scaling`; `--reuse --only-scaling --out bench/results/<date>`
+adds it to an earlier run). Each setup leaves its raw k6 summaries, query
 samples, Lighthouse scores and `result.json` in `bench/results/<date>/<setup>/`; `summary.json`
-holds everything and `bench/report.py` turns it into `summary.md`.
+holds everything and `bench/report.py` turns it into `summary.md`. `bench/charts.py
+bench/results/<date>/summary.json` draws the README charts into `docs/readme/bench/` (dynamic
+throughput, Pursae Cache throughput and, when the run has the sweep, scaling + p99 latency); it needs
+Chrome for the PNGs (`CHROME=…` to point at one).
 
 | File | What |
 |------|------|
@@ -226,6 +259,7 @@ holds everything and `bench/report.py` turns it into `summary.md`.
 | `bench/pursae/compose.yaml` | the Pursae stack |
 | `bench/content/gen.py` | the WXR file and the product payloads |
 | `bench/k6/load.js` | the load test |
+| `bench/report.py`, `bench/charts.py` | `summary.md` tables, README charts |
 
 ## Limits of these numbers
 

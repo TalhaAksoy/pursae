@@ -10,6 +10,7 @@ install size and a Lighthouse score. Raw output goes to bench/results/<date>/, t
     python3 bench/run.py                       # everything (about an hour)
     python3 bench/run.py --setups wp-stock,pursae-cache --runs 1 --duration 5s   # smoke test
     python3 bench/run.py --reuse               # keep the seeded stacks from a previous run
+    python3 bench/run.py --reuse --only-scaling --out bench/results/<date>   # add the 1->128 sweep only
 
 Needs Docker (Compose v2), Python 3 (standard library) and, for Lighthouse, Node + Chrome.
 """
@@ -69,7 +70,11 @@ SETUPS = {
     "pursae-plugins": dict(side="pursae", label="Pursae + 6 built-ins (Commerce, SEO, Multi Language, Custom Fields, Web Builder, Contact Form)",
                            plugins=PURSAE_REAL_SITE),
 }
-ENDPOINTS = ["home", "single", "archive", "product", "search", "rest-posts", "admin-dashboard", "admin-posts"]
+ENDPOINTS = ["home", "single", "archive", "product", "search", "rest-posts", "admin-dashboard", "admin-posts", "admin-editor"]
+# WordPress runs PHP with OPcache + JIT (tracing) unless --no-php-jit: the fastest stock PHP setting.
+JIT_INI = "opcache.enable=1\nopcache.jit=tracing\nopcache.jit_buffer_size=128M\n"
+JIT_PROBE = ("<?php header('Content-Type: application/json'); $s = opcache_get_status(false); "
+             "echo json_encode(['php'=>PHP_VERSION,'opcache'=>$s['opcache_enabled'] ?? false,'jit'=>$s['jit'] ?? null]);")
 
 
 def log(*a):
@@ -252,6 +257,10 @@ def seed_pursae(st, content, products):
     s = st.site()
     form = {"weblog_title": "Bench", "user_name": ADMIN_USER, "admin_password": ADMIN_PASS, "admin_password2": ADMIN_PASS,
             "admin_email": "admin@bench.invalid", "blog_public": "1"}
+    # The installer is locked with a setup token printed in the first-start log (docs/GUIDE.md).
+    tokens = re.findall(r"install\?token=([A-Za-z0-9_-]+)", st.compose("logs", "wpgo"))
+    if tokens:
+        form["setup_token"] = tokens[-1]
     stc, body, _ = s.request("POST", "/wp-admin/install", urllib.parse.urlencode(form).encode(),
                              {"Content-Type": "application/x-www-form-urlencoded"})
     if b"Success" not in body:
@@ -269,6 +278,8 @@ def seed_pursae(st, content, products):
              f"--{bnd}\r\nContent-Disposition: form-data; name=\"import\"; filename=\"site.wxr\"\r\nContent-Type: text/xml\r\n\r\n").encode() + wxr + f"\r\n--{bnd}--\r\n".encode()
     t1 = time.time()
     stc, body, _ = s.request("POST", "/wp-admin/import", parts, {"Content-Type": f"multipart/form-data; boundary={bnd}"})
+    if b"import_id" in body:  # upload -> author step -> background job
+        stc, body = pursae_import_job(s, body.decode())
     import_s = time.time() - t1
     if stc != 200 or b"error" in body.lower() and b"All done" not in body:
         m = re.search(rb'class="error[^"]*"[^>]*>(.*?)</div>', body, re.S)
@@ -279,6 +290,40 @@ def seed_pursae(st, content, products):
     pursae_set_plugins(st, PURSAE_REAL_SITE)  # first-run setup of each built-in, then everything off again
     pursae_set_plugins(st, [])
     return {"seconds": round(time.time() - t0, 1), "wxr_import_seconds": round(import_s, 1)}
+
+
+def pursae_import_job(s, page):
+    """Send the author step of Pursae's WXR import and wait for the background job to finish."""
+    import urllib.parse
+    form = re.search(r'<form[^>]*>(?:(?!</form>).)*name="import_id"(?:(?!</form>).)*</form>', page, re.S).group(0)
+    val = lambda n: (re.search(r'name="' + re.escape(n) + r'"[^>]*value="([^"]*)"', form)  # noqa: E731
+                     or re.search(r'value="([^"]*)"[^>]*name="' + re.escape(n) + r'"', form)).group(1)
+    job = val("import_id")
+    s.request("POST", "/wp-admin/import", urllib.parse.urlencode({"_wpnonce": val("_wpnonce"), "import_id": job}).encode(),
+              {"Content-Type": "application/x-www-form-urlencoded"})
+    for _ in range(1800):
+        stc, body, _ = s.get("/wp-admin/import?run=" + job)
+        if b"import failed" in body or b"not known" in body:
+            raise RuntimeError("WXR import: " + body.decode()[:500])
+        if b'http-equiv="refresh"' not in body:
+            return stc, b"All done " + body
+        time.sleep(1)
+    raise RuntimeError("WXR import did not finish")
+
+
+def php_jit(st):
+    """Turn on OPcache JIT in the php-fpm container and check that it is really on."""
+    st.compose("exec", "-T", "-u", "0", "php", "sh", "-c",
+               f"printf '{JIT_INI}' > /usr/local/etc/php/conf.d/zz-bench-jit.ini")
+    st.compose("restart", "php", "nginx")
+    st.wait_http()
+    st.compose("exec", "-T", "-u", "0", "php", "sh", "-c", f"cat > /var/www/html/jitprobe.php <<'EOF'\n{JIT_PROBE}\nEOF")
+    _, body, _ = st.site().get("/jitprobe.php")
+    st.compose("exec", "-T", "-u", "0", "php", "rm", "-f", "/var/www/html/jitprobe.php")
+    info = json.loads(body)
+    if not (info["opcache"] and info["jit"] and info["jit"].get("on")):
+        raise RuntimeError(f"JIT not on: {info}")
+    return info
 
 
 # ---------------------------------------------------------------- setups
@@ -330,6 +375,11 @@ def discover(st, setup):
         urls["product"], cold["product"] = prods[::4], prods[1::4][:3]
     urls.update({k: [v] for k, v in st.cfg["admin_urls"].items()})
     cold.update({k: [v] for k, v in st.cfg["admin_urls"].items()})
+    # Block editor of existing posts (every 20th, 10 of them).
+    ids = sorted(p["id"] for p in s.rest_all("/wp/v2/posts", {"_fields": "id", "status": "publish"}))[::20][:10]
+    edit = "/wp-admin/post.php?post={}&action=edit" if st.side == "wp" else "/wp-admin/post?post={}&action=edit&classic-editor__forget"
+    urls["admin-editor"] = [edit.format(i) for i in ids]
+    cold["admin-editor"] = urls["admin-editor"][:3]
     return urls, cold, s.cookie_header()
 
 
@@ -419,6 +469,21 @@ def k6(st, outdir, name, urls, vus, duration, cookie=""):
             "p50": v("http_req_duration", "med"), "p95": v("http_req_duration", "p(95)"), "p99": v("http_req_duration", "p(99)"),
             "failed": round(m["http_req_failed"]["values"]["rate"], 4),
             "non200": round(1 - m["checks"]["values"]["rate"], 4) if "checks" in m else None}
+
+
+def scaling(st, outdir, urls, levels, duration, warmup):
+    """Closed-loop k6 at each concurrency level (VUs with zero pause = requests in flight): the
+    front page at every level, the REST posts list at the highest one. Feeds bench/charts.py."""
+    out = {}
+    for ep in ("home", "rest-posts"):
+        if ep not in urls:
+            continue
+        out[ep] = {}
+        for n in (levels if ep == "home" else [max(levels)]):
+            k6(st, os.path.join(outdir, "warmup"), f"scale-{ep}-{n}", urls[ep], n, warmup)
+            out[ep][str(n)] = k6(st, outdir, f"k6-scale-{ep}-c{n}", urls[ep], n, duration)
+            log(f"  scale {ep} c={n}: {out[ep][str(n)]['rps']} req/s, p99 {out[ep][str(n)]['p99']} ms")
+    return out
 
 
 def cold_start(st):
@@ -531,6 +596,12 @@ def main():
     ap.add_argument("--reuse", action="store_true", help="keep existing seeded stacks (skip down -v and seeding)")
     ap.add_argument("--keep", action="store_true", help="leave the stacks running at the end")
     ap.add_argument("--no-lighthouse", action="store_true")
+    ap.add_argument("--no-php-jit", action="store_true", help="WordPress with OPcache only (no JIT)")
+    ap.add_argument("--scaling", default="1,8,32,64,128", help="concurrency levels of the scaling sweep (front page)")
+    ap.add_argument("--scaling-duration", default="10s")
+    ap.add_argument("--no-scaling", action="store_true")
+    ap.add_argument("--only-scaling", action="store_true",
+                    help="run only the scaling sweep and add it to the setups already in --out/summary.json")
     a = ap.parse_args()
     setups = [x for x in a.setups.split(",") if x]
     for x in setups:
@@ -559,7 +630,8 @@ def main():
             if side == "pursae":
                 st.compose("build", "-q", timeout=1800)
             st.up()
-            st.wait_http("/wp-admin/install" if side == "pursae" else "/wp-admin/install.php")
+            # Pursae's installer answers 403 without the setup token; its login page redirects to it.
+            st.wait_http() if side == "pursae" else st.wait_http("/wp-admin/install.php")
             log(f"[{side}] seeding")
             side_info["seed"] = seed_wp(st, products) if side == "wp" else seed_pursae(st, content, products)
             log(f"[{side}] seeded: {side_info['seed']}")
@@ -568,8 +640,21 @@ def main():
             outdir = os.path.join(a.out, name)
             os.makedirs(outdir, exist_ok=True)
             apply_setup(st, name)
+            php = php_jit(st) if side == "wp" and not a.no_php_jit else None
             urls, cold, cookie = discover(st, name)
+            levels = [int(x) for x in a.scaling.split(",") if x]
+            if a.only_scaling:
+                res = summary["setups"].get(name) or {"label": SETUPS[name]["label"]}
+                log(f"[{name}] scaling sweep {levels}")
+                res["scaling"] = scaling(st, outdir, urls, levels, a.scaling_duration, a.warmup)
+                shutil.rmtree(os.path.join(outdir, "warmup"), ignore_errors=True)
+                summary["setups"][name] = res
+                with open(summary_path, "w") as f:
+                    json.dump(summary, f, indent=1)
+                continue
             res = {"label": SETUPS[name]["label"], "pages": check_pages(st, urls, cookie)}
+            if php:
+                res["php"] = php
             log(f"[{name}] queries + single-request TTFB")
             # After a restart: the first request of each URL is cold (nothing cached), the second warm.
             st.compose("restart", *st.cfg["app"])
@@ -594,6 +679,9 @@ def main():
             peak.stop.set()
             peak.join(timeout=10)
             res["mem_peak_mb"] = peak.peak
+            if not a.no_scaling:
+                log(f"[{name}] scaling sweep {levels}")
+                res["scaling"] = scaling(st, outdir, urls, levels, a.scaling_duration, a.warmup)
             shutil.rmtree(os.path.join(outdir, "warmup"), ignore_errors=True)
             for f in glob.glob(os.path.join(outdir, "urls-tmp.json")):
                 os.remove(f)
@@ -616,6 +704,7 @@ def main():
     with open(summary_path, "w") as f:
         json.dump(summary, f, indent=1)
     sh([sys.executable, os.path.join(BENCH, "report.py"), summary_path], capture=False)
+    sh([sys.executable, os.path.join(BENCH, "charts.py"), summary_path], capture=False, check=False)
     log("done:", a.out)
 
 

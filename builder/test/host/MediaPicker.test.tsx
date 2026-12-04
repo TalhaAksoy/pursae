@@ -4,6 +4,7 @@ import { MediaPicker } from '../../host/MediaPicker'
 import { thumbUrl, toAsset } from '../../host/cms-host'
 import { createRest } from '../../host/rest'
 import { ROOT, mockFetch } from './helpers'
+import { setLocale } from '@/builder/i18n'
 
 const rest = createRest({ root: ROOT, nonce: 'n', nonceUrl: '', fetch: mockFetch({}).fetch })
 
@@ -28,5 +29,20 @@ describe('MediaPicker', () => {
     expect(toAsset(m)).toEqual({ url: 'https://x/full.jpg', id: 3, alt: 'A cat', width: 800, height: 600 })
     expect(thumbUrl(m)).toBe('https://x/m.jpg')
     expect(thumbUrl({ ...m, media_details: {} })).toBe('https://x/full.jpg')
+  })
+
+  it('is translated in the Turkish UI and marks the drop target', () => {
+    setLocale('tr_TR')
+    try {
+      const html = renderToStaticMarkup(<MediaPicker rest={rest} accept="image/*" upload={async () => ({ url: 'u' })} onClose={() => {}} />)
+      expect(html).toContain('Ortam Kütüphanesi')
+      expect(html).toContain('placeholder="Görsel ara"')
+      expect(html).toContain('Görseli kullan')
+      expect(html).toContain('Yükle')
+      expect(html).toContain('data-testid="wb-media-dialog"')
+      expect(html).not.toContain('Media Library')
+    } finally {
+      setLocale('en_US')
+    }
   })
 })

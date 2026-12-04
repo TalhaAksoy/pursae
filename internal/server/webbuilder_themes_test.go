@@ -83,6 +83,9 @@ func TestWBThemeImportEndToEnd(t *testing.T) {
 	if len(themes) < 3 {
 		t.Fatalf("themes %v", v)
 	}
+	if wbrObj(v)["storeOn"] != srv.gooOn() {
+		t.Errorf("storeOn %v, Commerce on: %v", wbrObj(v)["storeOn"], srv.gooOn())
+	}
 	card := wbrObj(themes[0])
 	if len(card["templates"].([]any)) < 8 || card["imported"] != false {
 		t.Errorf("card %v", card)
@@ -149,6 +152,26 @@ func TestWBThemeImportEndToEnd(t *testing.T) {
 	if wbrObj(v)["menus"].(float64) < 1 {
 		t.Errorf("menus %v", v)
 	}
+	// Commerce is off: the demo's shop links (kite-and-crayon has /shop/, /my-account/ and product
+	// categories) are left out of the menus instead of leading to "page not found".
+	if !srv.gooOn() {
+		var urls []string
+		rows, err := srv.store.Pool.Query(ctx, `SELECT url FROM menu_items WHERE url <> ''`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var u string
+			_ = rows.Scan(&u)
+			urls = append(urls, u)
+		}
+		rows.Close()
+		for _, u := range urls {
+			if wbThemeStoreLink(u) {
+				t.Errorf("store link %q in a menu while Commerce is off (all: %v)", u, urls)
+			}
+		}
+	}
 	if p, _ := srv.store.GetPost(ctx, old.ID); p.Status != "draft" {
 		t.Errorf("old header is %s after finish", p.Status)
 	}
@@ -212,5 +235,17 @@ func TestWBThemeImportEndToEnd(t *testing.T) {
 	}
 	if code, _, _ := admin.do(http.MethodGet, "/web-builder/v2/themes", nil, map[string]string{"X-WB-Api": "0"}); code != http.StatusConflict {
 		t.Errorf("handshake: %d", code)
+	}
+}
+
+func TestWBThemeStoreLink(t *testing.T) {
+	for u, want := range map[string]bool{
+		"/shop/": true, "/shop": true, "/product-category/toys/": true, "/my-account/": true, "/cart/": true,
+		"https://example.test/checkout/": true, "/product/mug/": true,
+		"/about/": false, "/shopping-guide/": false, "/products-we-love/": false, "#contact": false, "https://example.test/": false,
+	} {
+		if got := wbThemeStoreLink(u); got != want {
+			t.Errorf("wbThemeStoreLink(%q) = %v, want %v", u, got, want)
+		}
 	}
 }

@@ -657,7 +657,7 @@ func (s *Server) schedulePreload() {
 	if s.warm.timer != nil {
 		s.warm.timer.Stop()
 	}
-	s.warm.timer = time.AfterFunc(cachePreloadDelay, s.preloadCache)
+	s.warm.timer = safeAfterFunc("cache preload", cachePreloadDelay, s.preloadCache)
 }
 
 // cachePreloadDelay is how long after a purge the automatic preload starts.

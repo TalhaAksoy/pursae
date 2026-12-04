@@ -114,7 +114,7 @@ func (s *Server) gocdnScheduleReRemove(rel string) {
 	}
 	rt.reRemove[rel] = true
 	rt.mu.Unlock()
-	time.AfterFunc(gocdnReRemoveDelay, func() { s.gocdnReRemove(rel) })
+	safeAfterFunc("cdn re-remove", gocdnReRemoveDelay, func() { s.gocdnReRemove(rel) })
 }
 
 func (s *Server) gocdnReRemove(rel string) {

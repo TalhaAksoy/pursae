@@ -368,6 +368,21 @@ func (s *Store) DeleteUser(ctx context.Context, id, reassignTo int64) error {
 				return err
 			}
 		}
+		// Pursae Commerce: a deleted customer's saved payment methods and memberships go with the account
+		// and its subscriptions are cancelled (WC Subscriptions trashes them on delete_user), so no renewal can
+		// charge a card on file for an account that no longer exists. The tables exist on every site.
+		for _, q := range []string{
+			`DELETE FROM goo_payment_tokens WHERE user_id = $1`,
+			`DELETE FROM goo_user_memberships WHERE user_id = $1`, // WC Memberships deletes a user's memberships with the user
+			`UPDATE goo_subscriptions SET status = 'cancelled', next_payment = NULL,
+				end_date = CASE WHEN end_date IS NULL OR end_date > now() THEN now() ELSE end_date END,
+				meta = meta - '_payment_token', date_modified = now()
+				WHERE customer_id = $1 AND status NOT IN ('cancelled', 'expired', 'trash')`,
+		} {
+			if _, err := tx.Exec(ctx, q, id); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 		return err
 	})

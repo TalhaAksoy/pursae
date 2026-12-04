@@ -1,0 +1,360 @@
+{
+ "label": "Pursae, Pursae Cache off",
+ "pages": {
+  "rest-posts": {
+   "url": "/wp-json/wp/v2/posts",
+   "bytes": 45732,
+   "title": null,
+   "cache": null
+  },
+  "admin-editor": {
+   "url": "/wp-admin/post?post=1&action=edit&classic-editor__forget",
+   "bytes": 195459,
+   "title": "Edit Post &lsaquo; Bench &#8212; Pursae",
+   "cache": null
+  },
+  "home": {
+   "url": "/",
+   "bytes": 63464,
+   "title": "Bench",
+   "cache": null
+  },
+  "single": {
+   "url": "/hello-world/",
+   "bytes": 39349,
+   "title": "Hello world! &#8211; Bench",
+   "cache": null
+  },
+  "search": {
+   "url": "/?s=garden",
+   "bytes": 72279,
+   "title": "Search Results for &#8220;garden&#8221; &#8211; Bench",
+   "cache": null
+  },
+  "admin-posts": {
+   "url": "/wp-admin/edit",
+   "bytes": 125217,
+   "title": "Posts &lsaquo; Bench &#8212; Pursae",
+   "cache": null
+  }
+ },
+ "load": {
+  "rest-posts": {
+   "median": {
+    "rps": 1178.7,
+    "requests": 23583,
+    "ttfb_p50": 7.48,
+    "ttfb_p95": 14.82,
+    "ttfb_p99": 26.18,
+    "p50": 7.52,
+    "p95": 14.87,
+    "p99": 26.33,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 1088.3,
+     "requests": 21773,
+     "ttfb_p50": 7.87,
+     "ttfb_p95": 16.8,
+     "ttfb_p99": 33.42,
+     "p50": 7.91,
+     "p95": 16.87,
+     "p99": 33.53,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 1178.7,
+     "requests": 23583,
+     "ttfb_p50": 7.42,
+     "ttfb_p95": 14.82,
+     "ttfb_p99": 26.18,
+     "p50": 7.46,
+     "p95": 14.87,
+     "p99": 26.33,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 1194.0,
+     "requests": 23887,
+     "ttfb_p50": 7.48,
+     "ttfb_p95": 14.43,
+     "ttfb_p99": 23.23,
+     "p50": 7.52,
+     "p95": 14.47,
+     "p99": 23.43,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "admin-editor": {
+   "median": {
+    "rps": 174.8,
+    "requests": 3506,
+    "ttfb_p50": 52.83,
+    "ttfb_p95": 82.89,
+    "ttfb_p99": 104.07,
+    "p50": 53.94,
+    "p95": 83.98,
+    "p99": 105.34,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 174.8,
+     "requests": 3506,
+     "ttfb_p50": 52.83,
+     "ttfb_p95": 80.09,
+     "ttfb_p99": 90.42,
+     "p50": 53.94,
+     "p95": 81.33,
+     "p99": 91.94,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 178.3,
+     "requests": 3573,
+     "ttfb_p50": 50.88,
+     "ttfb_p95": 82.89,
+     "ttfb_p99": 105.65,
+     "p50": 51.97,
+     "p95": 83.98,
+     "p99": 106.87,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 166.7,
+     "requests": 3344,
+     "ttfb_p50": 55.11,
+     "ttfb_p95": 87.38,
+     "ttfb_p99": 104.07,
+     "p50": 56.29,
+     "p95": 88.47,
+     "p99": 105.34,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "home": {
+   "median": {
+    "rps": 531.9,
+    "requests": 10646,
+    "ttfb_p50": 18.51,
+    "ttfb_p95": 26.39,
+    "ttfb_p99": 33.26,
+    "p50": 18.55,
+    "p95": 26.44,
+    "p99": 33.32,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 539.6,
+     "requests": 10801,
+     "ttfb_p50": 18.03,
+     "ttfb_p95": 26.39,
+     "ttfb_p99": 33.62,
+     "p50": 18.08,
+     "p95": 26.44,
+     "p99": 33.83,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 531.9,
+     "requests": 10646,
+     "ttfb_p50": 18.51,
+     "ttfb_p95": 25.92,
+     "ttfb_p99": 30.93,
+     "p50": 18.55,
+     "p95": 26.0,
+     "p99": 30.96,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 521.1,
+     "requests": 10432,
+     "ttfb_p50": 18.73,
+     "ttfb_p95": 26.63,
+     "ttfb_p99": 33.26,
+     "p50": 18.78,
+     "p95": 26.69,
+     "p99": 33.32,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "single": {
+   "median": {
+    "rps": 721.3,
+    "requests": 14431,
+    "ttfb_p50": 8.74,
+    "ttfb_p95": 48.83,
+    "ttfb_p99": 59.87,
+    "p50": 8.77,
+    "p95": 48.88,
+    "p99": 59.94,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 721.3,
+     "requests": 14431,
+     "ttfb_p50": 8.74,
+     "ttfb_p95": 48.02,
+     "ttfb_p99": 60.32,
+     "p50": 8.77,
+     "p95": 48.07,
+     "p99": 60.39,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 685.8,
+     "requests": 13721,
+     "ttfb_p50": 8.78,
+     "ttfb_p95": 52.87,
+     "ttfb_p99": 59.87,
+     "p50": 8.82,
+     "p95": 52.93,
+     "p99": 59.94,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 729.2,
+     "requests": 14591,
+     "ttfb_p50": 8.55,
+     "ttfb_p95": 48.83,
+     "ttfb_p99": 57.38,
+     "p50": 8.58,
+     "p95": 48.88,
+     "p99": 57.42,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "search": {
+   "median": {
+    "rps": 97.9,
+    "requests": 1961,
+    "ttfb_p50": 99.11,
+    "ttfb_p95": 186.79,
+    "ttfb_p99": 195.65,
+    "p50": 99.24,
+    "p95": 186.92,
+    "p99": 196.1,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 97.9,
+     "requests": 1961,
+     "ttfb_p50": 99.11,
+     "ttfb_p95": 186.79,
+     "ttfb_p99": 195.65,
+     "p50": 99.24,
+     "p95": 186.92,
+     "p99": 196.1,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 95.3,
+     "requests": 1911,
+     "ttfb_p50": 99.85,
+     "ttfb_p95": 189.23,
+     "ttfb_p99": 199.16,
+     "p50": 100.05,
+     "p95": 189.41,
+     "p99": 199.39,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 99.0,
+     "requests": 1987,
+     "ttfb_p50": 99.04,
+     "ttfb_p95": 184.76,
+     "ttfb_p99": 193.13,
+     "p50": 99.2,
+     "p95": 184.92,
+     "p99": 193.29,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  },
+  "admin-posts": {
+   "median": {
+    "rps": 270.9,
+    "requests": 5423,
+    "ttfb_p50": 24.39,
+    "ttfb_p95": 73.24,
+    "ttfb_p99": 84.44,
+    "p50": 24.69,
+    "p95": 73.58,
+    "p99": 84.73,
+    "failed": 0,
+    "non200": 0
+   },
+   "runs": [
+    {
+     "rps": 257.5,
+     "requests": 5165,
+     "ttfb_p50": 25.62,
+     "ttfb_p95": 76.13,
+     "ttfb_p99": 84.49,
+     "p50": 25.92,
+     "p95": 76.41,
+     "p99": 84.73,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 280.2,
+     "requests": 5610,
+     "ttfb_p50": 24.22,
+     "ttfb_p95": 71.3,
+     "ttfb_p99": 79.49,
+     "p50": 24.52,
+     "p95": 71.56,
+     "p99": 79.79,
+     "failed": 0,
+     "non200": 0
+    },
+    {
+     "rps": 270.9,
+     "requests": 5423,
+     "ttfb_p50": 24.39,
+     "ttfb_p95": 73.24,
+     "ttfb_p99": 84.44,
+     "p50": 24.69,
+     "p95": 73.58,
+     "p99": 84.79,
+     "failed": 0,
+     "non200": 0
+    }
+   ]
+  }
+ },
+ "versions": {
+  "pursae": "Pursae 0.6.6",
+  "commit": "27af1e81",
+  "postgres": "17.11"
+ }
+}

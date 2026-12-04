@@ -8,6 +8,7 @@
  *
  * No React, no globals: everything comes in through RestOptions, so tests pass a mocked fetch.
  */
+import { tn } from './notices-tr'
 import { API_HEADER, API_VERSION, NONCE_HEADER, REST_NAMESPACE, routes, type KitTrustResponse, type MediaItem, type RestErrorData } from './contract'
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -67,18 +68,28 @@ export interface RestClient {
   onNonce(f: (nonce: string) => void): void
 }
 
-const DEFAULT_MESSAGE: Record<number, string> = {
-  0: 'The server could not be reached. Check your connection.',
-  401: 'Your session has expired. Log in again in another tab, then retry.',
-  403: 'You are not allowed to do that, or your session has expired.',
-  404: 'Not found.',
-  409: 'The page changed on the server.',
-  413: 'The page is too large to save.',
-  422: 'The page contains invalid content.',
-  429: 'Too many requests. Wait a moment and retry.',
+/** Plain-language message of an HTTP status (translated when it is thrown). */
+export function messageFor(status: number): string {
+  switch (status) {
+    case 0:
+      return tn('The server could not be reached. Check your connection.')
+    case 401:
+      return tn('Your session has ended. Log in again in another tab; your changes stay here.')
+    case 403:
+      return tn('You are not allowed to do that, or your session has ended.')
+    case 404:
+      return tn('Not found.')
+    case 409:
+      return tn('The page was changed by someone else.')
+    case 413:
+      return tn('This page is too large to save. Remove large images or some sections and try again.')
+    case 422:
+      return tn('The page contains content that cannot be saved.')
+    case 429:
+      return tn('Too many requests. Wait a moment and try again.')
+  }
+  return status >= 500 ? tn('Something went wrong. Your work is safe; try again in a moment.') : tn('Something went wrong ({status}). Try again in a moment.', { status })
 }
-
-const messageFor = (status: number) => DEFAULT_MESSAGE[status] ?? `The server answered with an error (${status}).`
 
 export function createRest(opts: RestOptions): RestClient {
   const doFetch: FetchLike = opts.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -148,7 +159,10 @@ export function createRest(opts: RestOptions): RestClient {
     if (!res.ok) {
       const err = parsed && typeof parsed === 'object' ? (parsed as { code?: unknown; message?: unknown; data?: unknown }) : {}
       const code = typeof err.code === 'string' ? err.code : `http_${res.status}`
-      const message = typeof err.message === 'string' && err.message ? err.message : messageFor(res.status)
+      // 5xx answers carry technical text: log it, show a plain message.
+      const serverMessage = typeof err.message === 'string' ? err.message : ''
+      if (res.status >= 500) console.error(`[web-builder] ${method} ${route}: HTTP ${res.status}`, serverMessage || text.slice(0, 500))
+      const message = serverMessage && res.status < 500 ? serverMessage : messageFor(res.status)
       const data = err.data && typeof err.data === 'object' ? (err.data as Partial<RestErrorData>) : undefined
       throw new RestError(res.status, code, message, data)
     }
@@ -198,7 +212,7 @@ export async function uploadMedia(rest: RestClient, file: File, postId: number):
   fd.append('file', file, file.name)
   if (postId > 0) fd.append('post', String(postId))
   const r = await rest.request<MediaItem>('POST', routes.media(), { body: fd })
-  if (!r.data || typeof r.data.source_url !== 'string') throw new RestError(500, 'wb_upload', 'The upload did not return a file URL.')
+  if (!r.data || typeof r.data.source_url !== 'string') throw new RestError(500, 'wb_upload', tn('The upload did not finish. Try again.'))
   return r.data
 }
 
@@ -213,7 +227,7 @@ export async function uploadMedia(rest: RestClient, file: File, postId: number):
 export async function setKitTrust(rest: RestClient, slug: string, on: boolean, code: readonly string[] = []): Promise<{ trust: string[]; code: Record<string, string[]> }> {
   const r = await rest.request<KitTrustResponse>('PUT', routes.kitTrust(slug), { json: on && code.length ? { trust: on, code } : { trust: on } })
   const list = r.data && Array.isArray(r.data.scriptTrust) ? r.data.scriptTrust : null
-  if (!list) throw new RestError(500, 'wb_bad_response', 'The server did not return the trusted design kits.')
+  if (!list) throw new RestError(500, 'wb_bad_response', tn('Something went wrong. Try again in a moment.'))
   const out: Record<string, string[]> = {}
   const raw = r.data.scriptCode
   if (raw && typeof raw === 'object' && !Array.isArray(raw))
