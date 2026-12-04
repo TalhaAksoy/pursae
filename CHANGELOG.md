@@ -10,6 +10,8 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-04
+
 ### Fixed
 
 - **Theme texts follow the site language.** A theme's own strings ("Skip to content", "Page not found",
