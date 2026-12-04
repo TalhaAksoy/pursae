@@ -118,8 +118,10 @@ var errPllRESTTranslationsRefused = errors.New("translations: a post whose group
 // entries of the saved post's own language, of another type or of another language are left out, as
 // golylangSaved leaves them out) and asks edit_post for every post that group moves: each accepted
 // entry, and each former partner pllSaveTranslations would give a group of its own. The first refusal
-// returns errPllRESTTranslationsRefused. For a create (p.ID 0) the saved post's language is the REST
-// one or the default language, and its current group is empty: the check runs before the insert.
+// returns errPllRESTTranslationsRefused, and so does a failure to list the former partners (a map is
+// never applied to rows that could not be checked). For a create (p.ID 0) the saved post's language
+// is the REST one or the default language, and its current group is empty: the check runs before the
+// insert.
 func (s *Server) pllRESTTranslationsCheck(c *gin.Context, p *store.Post) error {
 	m := pllRESTTranslations(c)
 	if len(m) == 0 || p == nil || !s.golylangOn() || !s.pllTranslatedType(p.Type) || len(s.pllLanguages(c)) == 0 {
@@ -146,9 +148,16 @@ func (s *Server) pllRESTTranslationsCheck(c *gin.Context, p *store.Post) error {
 		}
 		tr[lang] = id
 	}
-	for _, id := range s.pllFormerPartners(c, pllPost, tr) {
+	former, err := s.pllFormerPartners(c, pllPost, tr)
+	if err != nil {
+		// The rows the save would move could not be listed: refuse the map, so the save cannot
+		// move a post that was never checked.
+		return errPllRESTTranslationsRefused
+	}
+	for _, id := range former {
 		t, err := s.store.GetPost(c, id)
 		if err != nil {
+			// The row is gone between the two queries: a deleted post has no group left to protect.
 			continue
 		}
 		if u == nil || !u.Can("edit_post", t) {

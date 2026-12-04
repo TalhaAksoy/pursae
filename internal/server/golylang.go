@@ -481,8 +481,10 @@ func pllUnlistedPartnersWhere(k pllKind) string {
 }
 
 // pllFormerPartners lists the objects pllSaveTranslations would take out of their group for the map m
-// (language => id): the unlisted members of the groups of the mapped objects.
-func (s *Server) pllFormerPartners(ctx context.Context, k pllKind, m map[string]int64) []int64 {
+// (language => id): the unlisted members of the groups of the mapped objects. A query, scan or
+// rows.Err() error is returned instead of a partial list, so a caller that has to decide whether the
+// save may run refuses the map rather than letting the save move rows it could not check.
+func (s *Server) pllFormerPartners(ctx context.Context, k pllKind, m map[string]int64) ([]int64, error) {
 	var ids []int64
 	for _, id := range m {
 		if id > 0 {
@@ -490,22 +492,26 @@ func (s *Server) pllFormerPartners(ctx context.Context, k pllKind, m map[string]
 		}
 	}
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
 	tbl, col := k.table()
 	rows, err := s.store.Pool.Query(ctx, `SELECT `+col+` FROM `+tbl+` WHERE `+pllUnlistedPartnersWhere(k), ids)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []int64
 	for rows.Next() {
 		var id int64
-		if rows.Scan(&id) == nil {
-			out = append(out, id)
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
 		}
+		out = append(out, id)
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // pllSaveTranslations is pll_save_post_translations(): the given objects (language => id) become one group.

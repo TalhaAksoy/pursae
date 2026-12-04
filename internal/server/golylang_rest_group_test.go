@@ -174,3 +174,37 @@ func TestGolylangRESTTranslationsSkipsUnknownEntries(t *testing.T) {
 		t.Errorf("a post of another language joined the group: %v", got)
 	}
 }
+
+// Other REST writes reach golylangSaved without savePost's check (here the trash of a post, whose
+// request may carry the same translations parameter): a map the caller may not use is applied there
+// by none of its entries, so the named post's unlisted partner keeps its group.
+func TestGolylangRESTTranslationsRefusedOnOtherWrite(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ac := pllAuthor(t, srv, base, "writer")
+	fr, _ := pllCreatePost(t, ac, base, "?lang=fr", "Writer French")
+	ownEN, _ := pllCreatePost(t, ac, base, "?lang=en", "Writer English")
+	adminFR, _ := pllCreatePost(t, c, base, "?lang=fr", "Admin French")
+	pllR2Link(t, c, base, ownEN, map[string]int64{"fr": adminFR})
+
+	code, obj, _ := pllREST(t, ac, base, http.MethodDelete, "/wp-json/wp/v2/posts/"+itoa64(fr)+"?translations[en]="+itoa64(ownEN), nil)
+	if code != http.StatusOK {
+		t.Fatalf("author trash: %d %v", code, obj)
+	}
+	if got := pllGroup(t, srv, ownEN); got["fr"] != adminFR || got["en"] != ownEN {
+		t.Errorf("the administrator's post left the named post's group: %v", got)
+	}
+	if got := pllGroup(t, srv, fr); len(got) != 1 || got["fr"] != fr {
+		t.Errorf("the map was applied on a write that does not check it: %v", got)
+	}
+}
+
+// A former-partner query that cannot run is reported rather than answered with an empty list, so
+// pllRESTTranslationsCheck refuses the map instead of letting the save move rows it could not check.
+func TestGolylangFormerPartnersReportsError(t *testing.T) {
+	_, _, srv := pllR2Site(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := srv.pllFormerPartners(ctx, pllPost, map[string]int64{"fr": 1}); err == nil {
+		t.Fatal("a query that cannot run returned no error")
+	}
+}
