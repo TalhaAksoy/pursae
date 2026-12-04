@@ -558,7 +558,7 @@ func (s *Server) loadUser() gin.HandlerFunc {
 				}
 			}
 		}
-		if u == nil && !anonBoundBody(c) {
+		if u == nil && !s.anonBoundBody(c) {
 			return
 		}
 		// Every request is request-scoped, including anonymous ones, so a plugin cannot publish

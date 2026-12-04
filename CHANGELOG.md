@@ -20,6 +20,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   when the request ended while it
   waited, instead of storing a snapshot without those sections' frames and custom CSS.
 
+- Product add-on uploads are bounded before they are read: an anonymous `POST` to the add-on upload URL is
+  limited to the store's own upload size (`max_upload_mb` plus multipart room, 8 MB at least) from the
+  start of the request. A request that declares a length above the limit is answered `413` without its body
+  being read; a request that declares no length is cut at the limit while it is read. The store's own limit
+  is unchanged for smaller uploads and for signed-in users, and a stored upload size does not raise an
+  anonymous request above the visitor limit while the product add-on extension is off.
+
 - **Pursae Commerce subscriptions:** a copy of a subscription read before someone else changed its status
   can no longer write the old status back, so the hourly renewal job cannot undo a cancellation and charge
   the card. The job re-reads each due subscription before renewing it.
