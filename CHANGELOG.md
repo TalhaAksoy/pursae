@@ -12,6 +12,13 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- **Theme texts follow the site language.** A theme's own strings ("Skip to content", "Page not found",
+  the empty search and archive messages) are translated into the site language, as `__()` follows
+  `get_locale()` in WordPress; before, they stayed English unless Pursae Multi Language was on and showed
+  another language than its default. With Multi Language on, its default language is translated the same
+  way. The Turkish catalog carries these strings, so a Turkish site shows them without the WordPress
+  language pack.
+
 - **Web Builder: a publish whose request ended stores nothing.** The publish checks the request context
   after sanitizing the snapshot and again immediately before its transaction commits, so a client that went
   away no longer stores a revision, a snapshot or a publish; it is answered 499 `wb_publish_cancelled`. A
