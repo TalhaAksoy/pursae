@@ -472,8 +472,46 @@ func pllForget(ctx context.Context, k pllKind, ids ...int64) {
 	})
 }
 
+// pllUnlistedPartnersWhere is the WHERE of the rows of a kind that leave their group when the given ids
+// become one group: the members of the groups of those ids that are not listed themselves. Its one
+// parameter is the list of ids; pllSaveTranslations moves exactly these rows.
+func pllUnlistedPartnersWhere(k pllKind) string {
+	tbl, col := k.table()
+	return `grp IN (SELECT grp FROM ` + tbl + ` WHERE ` + col + ` = ANY($1)) AND NOT (` + col + ` = ANY($1))`
+}
+
+// pllFormerPartners lists the objects pllSaveTranslations would take out of their group for the map m
+// (language => id): the unlisted members of the groups of the mapped objects.
+func (s *Server) pllFormerPartners(ctx context.Context, k pllKind, m map[string]int64) []int64 {
+	var ids []int64
+	for _, id := range m {
+		if id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	tbl, col := k.table()
+	rows, err := s.store.Pool.Query(ctx, `SELECT `+col+` FROM `+tbl+` WHERE `+pllUnlistedPartnersWhere(k), ids)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // pllSaveTranslations is pll_save_post_translations(): the given objects (language => id) become one group.
-// Objects that were in the group of one of them but are not listed leave it.
+// Objects that were in the group of one of them but are not listed leave it. A wp/v2 write acting for a
+// user checks the rule of pllRESTTranslationsCheck first: an entry may not move a post the user cannot
+// edit.
 func (s *Server) pllSaveTranslations(ctx context.Context, k pllKind, m map[string]int64) error {
 	tbl, col := k.table()
 	tx, err := s.store.Pool.Begin(ctx)
@@ -492,8 +530,7 @@ func (s *Server) pllSaveTranslations(ctx context.Context, k pllKind, m map[strin
 		}
 	}
 	// Former partners not listed get a group of their own.
-	if _, err := tx.Exec(ctx, `UPDATE `+tbl+` SET grp = nextval('pll_translation_groups')
-		WHERE grp IN (SELECT grp FROM `+tbl+` WHERE `+col+` = ANY($1)) AND NOT (`+col+` = ANY($1))`, ids); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE `+tbl+` SET grp = nextval('pll_translation_groups') WHERE `+pllUnlistedPartnersWhere(k), ids); err != nil {
 		return err
 	}
 	for lang, id := range m {
