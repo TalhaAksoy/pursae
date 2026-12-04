@@ -109,19 +109,21 @@ func pllRESTTranslations(c *gin.Context) map[string]int64 {
 }
 
 // A translations entry of a wp/v2 write must not change the translation group of a post the caller
-// cannot edit: every entry has to name a post of that language and type the caller may edit, and so
-// has every group member the map would take out of its group (pllSaveTranslations).
+// cannot edit: every entry that moves a post has to name a post of that language and type the caller
+// may edit, and so has every group member the map would take out of its group (pllSaveTranslations).
 var errPllRESTTranslationsRefused = errors.New("translations: a post whose group changes may not be edited")
 
 // pllRESTTranslationsCheck applies that rule to the translations map of a wp/v2 post write. It builds
 // the group the save would write (the saved post's own group plus the entries golylangSaved accepts;
 // entries of the saved post's own language, of another type or of another language are left out, as
 // golylangSaved leaves them out) and asks edit_post for every post that group moves: each accepted
-// entry, and each former partner pllSaveTranslations would give a group of its own. The first refusal
-// returns errPllRESTTranslationsRefused, and so does a failure to list the former partners (a map is
-// never applied to rows that could not be checked). For a create (p.ID 0) the saved post's language
-// is the REST one or the default language, and its current group is empty: the check runs before the
-// insert.
+// entry that changes a place of the group, and each former partner pllSaveTranslations would give a
+// group of its own. An entry that names the post already in that language's place only repeats the
+// group as it is (a client may write back the map a read returned) and moves nothing, so it is left
+// out here. The first refusal returns errPllRESTTranslationsRefused, and so does a failure to list the
+// former partners (a map is never applied to rows that could not be checked). For a create (p.ID 0)
+// the saved post's language is the REST one or the default language, and its current group is empty:
+// the check runs before the insert.
 func (s *Server) pllRESTTranslationsCheck(c *gin.Context, p *store.Post) error {
 	m := pllRESTTranslations(c)
 	if len(m) == 0 || p == nil || !s.golylangOn() || !s.pllTranslatedType(p.Type) || len(s.pllLanguages(c)) == 0 {
@@ -138,6 +140,9 @@ func (s *Server) pllRESTTranslationsCheck(c *gin.Context, p *store.Post) error {
 	for lang, id := range m {
 		if lang == own || id == p.ID {
 			continue // the saved post keeps its own place in the group
+		}
+		if tr[lang] == id {
+			continue // the entry repeats the group as it is: no post changes place
 		}
 		t, err := s.store.GetPost(c, id)
 		if err != nil || t.Type != p.Type || s.pllObjLang(c, pllPost, id) != lang {

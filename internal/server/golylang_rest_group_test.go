@@ -198,6 +198,66 @@ func TestGolylangRESTTranslationsRefusedOnOtherWrite(t *testing.T) {
 	}
 }
 
+// A write that sends the post's current translations map back unchanged keeps the group: an entry
+// that names the post already in that language's place moves nothing, so it needs no edit_post.
+func TestGolylangRESTTranslationsUnchangedMapAllowed(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	ac := pllAuthor(t, srv, base, "writer")
+	adminEN, _ := pllCreatePost(t, c, base, "?lang=en", "Admin English")
+	fr, _ := pllCreatePost(t, ac, base, "?lang=fr", "Writer French")
+	pllR2Link(t, c, base, adminEN, map[string]int64{"fr": fr})
+
+	// Read, change the title, write the object back with the map the read returned.
+	code, obj, _ := pllREST(t, ac, base, http.MethodPost, "/wp-json/wp/v2/posts/"+itoa64(fr),
+		map[string]any{"title": "Writer French body", "translations": map[string]int64{"fr": fr, "en": adminEN}})
+	if code != http.StatusOK {
+		t.Fatalf("author write with the unchanged map in the body: %d %v", code, obj)
+	}
+	if p, err := srv.store.GetPost(context.Background(), fr); err != nil || p.Title != "Writer French body" {
+		t.Fatalf("the body write stored the title: %q %v", p.Title, err)
+	}
+	if got := pllGroup(t, srv, fr); len(got) != 2 || got["fr"] != fr || got["en"] != adminEN {
+		t.Fatalf("group after the body write: %v", got)
+	}
+
+	// The same map as the query string.
+	code, obj, _ = pllREST(t, ac, base, http.MethodPost, "/wp-json/wp/v2/posts/"+itoa64(fr)+"?translations[en]="+itoa64(adminEN),
+		map[string]any{"title": "Writer French query"})
+	if code != http.StatusOK {
+		t.Fatalf("author write with the unchanged map in the query: %d %v", code, obj)
+	}
+	if p, err := srv.store.GetPost(context.Background(), fr); err != nil || p.Title != "Writer French query" {
+		t.Fatalf("the query write stored the title: %q %v", p.Title, err)
+	}
+	if got := pllGroup(t, srv, fr); len(got) != 2 || got["fr"] != fr || got["en"] != adminEN {
+		t.Fatalf("group after the query write: %v", got)
+	}
+}
+
+// A partial map that repeats one unchanged entry keeps the whole group, including the member it does
+// not name.
+func TestGolylangRESTTranslationsUnchangedPartialMapAllowed(t *testing.T) {
+	base, c, srv := pllR2Site(t)
+	pllAddLanguage(t, c, base, "Deutsch", "de_DE", "de", "de")
+	ac := pllAuthor(t, srv, base, "writer")
+	fr, _ := pllCreatePost(t, ac, base, "?lang=fr", "Writer French")
+	adminEN, _ := pllCreatePost(t, c, base, "?lang=en", "Admin English")
+	adminDE, _ := pllCreatePost(t, c, base, "?lang=de", "Admin German")
+	pllR2Link(t, c, base, fr, map[string]int64{"en": adminEN, "de": adminDE})
+
+	code, obj, _ := pllREST(t, ac, base, http.MethodPost, "/wp-json/wp/v2/posts/"+itoa64(fr),
+		map[string]any{"title": "Writer French three", "translations": map[string]int64{"en": adminEN}})
+	if code != http.StatusOK {
+		t.Fatalf("author write with a partial unchanged map: %d %v", code, obj)
+	}
+	if p, err := srv.store.GetPost(context.Background(), fr); err != nil || p.Title != "Writer French three" {
+		t.Fatalf("the write stored the title: %q %v", p.Title, err)
+	}
+	if got := pllGroup(t, srv, fr); len(got) != 3 || got["fr"] != fr || got["en"] != adminEN || got["de"] != adminDE {
+		t.Fatalf("group after the partial unchanged map: %v", got)
+	}
+}
+
 // A former-partner query that cannot run is reported rather than answered with an empty list, so
 // pllRESTTranslationsCheck refuses the map instead of letting the save move rows it could not check.
 func TestGolylangFormerPartnersReportsError(t *testing.T) {
