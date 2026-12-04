@@ -10,6 +10,16 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Fixed
+
+- **Webhook deliveries follow the account that created the webhook.** Every attempt now checks that the
+  owner account still exists, is not a front-end-only account and holds `manage_woocommerce` or the read
+  capability of the topic's resource (`edit_shop_orders`, `edit_shop_coupons`, `edit_products`,
+  `list_users`); rows without an owner keep delivering. A refused attempt makes no request, records the
+  reason in the delivery log and sets the webhook to `disabled` without counting a failure; the reason
+  appears in the Result column of the webhook edit screen and as `success` false with `error` in
+  `GET /wc/v3/webhooks/{id}/deliveries`, and a test delivery answers with it as well.
+
 ## [0.6.7] - 2026-12-04
 
 ### Fixed
