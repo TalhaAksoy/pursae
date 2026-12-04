@@ -27,6 +27,12 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   is unchanged for smaller uploads and for signed-in users, and a stored upload size does not raise an
   anonymous request above the visitor limit while the product add-on extension is off.
 
+- **Pursae SEO settings import keeps feed texts the file does not change.** The import now filters
+  `rss_before`/`rss_after` with KSES only when the settings file changes them (a key left out, sent as
+  `null`, or sent back unchanged keeps the stored text byte for byte), so importing an unrelated file no
+  longer rewrites the feed header and footer for an administrator without `unfiltered_html`. The form,
+  the Role Manager block and the rest of the merge are unchanged.
+
 - **Pursae Commerce subscriptions:** a copy of a subscription read before someone else changed its status
   can no longer write the old status back, so the hourly renewal job cannot undo a cancellation and charge
   the card. The job re-reads each due subscription before renewing it.
