@@ -33,6 +33,10 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
   longer rewrites the feed header and footer for an administrator without `unfiltered_html`. The form,
   the Role Manager block and the rest of the merge are unchanged.
 
+- **Pursae Custom Fields:** the Add New Term and Add User forms save their fields only when that request
+  created the term or user; a Screen Options save, a refused add and a same-named term under another parent
+  leave existing records alone.
+
 - **Pursae Commerce subscriptions:** a copy of a subscription read before someone else changed its status
   can no longer write the old status back, so the hourly renewal job cannot undo a cancellation and charge
   the card. The job re-reads each due subscription before renewing it.
