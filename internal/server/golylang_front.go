@@ -359,6 +359,12 @@ func (s *Server) golylangHTML(c *gin.Context, page []byte) []byte {
 	// this page rendered.
 	r := pllFrom(c)
 	if r == nil || !r.Front || r.Lang == nil || !s.golylangOn() {
+		// Without Multi Language the page is in the site language: themes print lang="en-US"
+		// (WordPress' language_attributes() default), which setDocumentLanguage swaps for it.
+		// The login and install screens follow the language the visitor picked there instead.
+		if loc := s.siteLocale(); loc != "en_US" && s.pickedLocale(c) == "" {
+			page = setDocumentLanguage(page, loc)
+		}
 		return pllUCFinish(page, false)
 	}
 	l := r.Lang

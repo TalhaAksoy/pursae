@@ -241,7 +241,7 @@ func (s *Server) login(c *gin.Context) {
 	if frontEndOnly(u) {
 		// No wp-admin for front-end members (admin_access.go): any admin target becomes their account page.
 		if p := strings.SplitN(target, "?", 2)[0]; p == "/wp-admin" || strings.HasPrefix(p, "/wp-admin/") {
-			target = s.frontEndHome(c)
+			target = s.frontEndHome(c, u)
 		}
 	} else if (target == "/wp-admin/" || target == "/wp-admin") && !u.Can("edit_posts", nil) {
 		target = "/wp-admin/profile"

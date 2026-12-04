@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -190,7 +191,7 @@ func (s *Server) site(c *gin.Context) {
 
 	q, err := s.resolve(c, path)
 	if err != nil && !errors.Is(err, errNotFound) {
-		c.String(http.StatusInternalServerError, err.Error())
+		s.siteServerError(c, err)
 		return
 	}
 	if errors.Is(err, errNotFound) || q == nil {
@@ -911,10 +912,21 @@ func (s *Server) prependSticky(ctx context.Context, posts []*store.Post, pq stor
 	return out, nil
 }
 
+// siteServerError answers a front-end request that failed inside Pursae (a database error, say): the
+// visitor gets WordPress's generic critical-error page and the cause goes to the server log only, so
+// SQL and connection details are never shown to anonymous visitors.
+func (s *Server) siteServerError(c *gin.Context, err error) {
+	slog.Error("front-end request failed", "path", c.Request.URL.Path, "err", err)
+	c.Header("Cache-Control", "no-store")
+	msg := s.frontE(c.Request.Context(), "There has been a critical error on this website.")
+	c.Data(http.StatusInternalServerError, "text/html; charset=utf-8", []byte(`<!DOCTYPE html><html><head><meta charset="utf-8">`+
+		`<meta name="robots" content="noindex"><title>`+msg+`</title></head><body><p>`+msg+`</p></body></html>`))
+}
+
 func (s *Server) renderSite(c *gin.Context, q *siteQuery) {
 	v, err := s.buildSiteView(c, q)
 	if err != nil {
-		c.String(http.StatusInternalServerError, err.Error())
+		s.siteServerError(c, err)
 		return
 	}
 	status := http.StatusOK

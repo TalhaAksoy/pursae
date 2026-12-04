@@ -237,6 +237,7 @@ func TestGooSecurity_CartAjaxShippingMethodKeysBounded(t *testing.T) {
 		form.Set("shipping_method["+itoa64(int64(i))+"]", second)
 	}
 	form.Set("shipping_method[0]", second)
+	form.Set("security", srv.nonce(visitor, "update-shipping-method"))
 	w, c := gxPostRoute(srv, func(s *Server, c *gin.Context, _ string) bool {
 		_ = c.Request.ParseForm()
 		s.gooAjax(c, "update_shipping_method")
@@ -254,9 +255,20 @@ func TestGooSecurity_CartAjaxShippingMethodKeysBounded(t *testing.T) {
 		_ = c.Request.ParseForm()
 		s.gooAjax(c, "update_shipping_method")
 		return true
-	}, visitor, "/?wc-ajax=update_shipping_method", url.Values{"shipping_method[0]": {"free_shipping:999"}})
+	}, visitor, "/?wc-ajax=update_shipping_method", url.Values{"shipping_method[0]": {"free_shipping:999"},
+		"security": {srv.nonce(visitor, "update-shipping-method")}})
 	if got := srv.gooSessionFor(c).Data.ChosenShipping["0"]; got != second {
 		t.Errorf("unoffered rate replaced the choice: %q", got)
+	}
+	// Without its nonce the choice is not changed (WC_AJAX::update_shipping_method).
+	first := cart.Packages[0].Rates[0].ID
+	_, c = gxPostRoute(srv, func(s *Server, c *gin.Context, _ string) bool {
+		_ = c.Request.ParseForm()
+		s.gooAjax(c, "update_shipping_method")
+		return true
+	}, visitor, "/?wc-ajax=update_shipping_method", url.Values{"shipping_method[0]": {first}})
+	if got := srv.gooSessionFor(c).Data.ChosenShipping["0"]; got != second {
+		t.Errorf("update_shipping_method without a nonce changed the choice to %q", got)
 	}
 }
 

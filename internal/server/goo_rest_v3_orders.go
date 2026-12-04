@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/mail"
 	"slices"
@@ -1002,7 +1003,10 @@ func (s *Server) gooV3RefundDelete(c *gin.Context, req *restRequest) {
 		return
 	}
 	obj := s.gooV3RefundJSON(ctx, r)
-	if err := s.gooDeleteRefund(ctx, r.ID); err != nil {
+	if err := s.gooDeleteRefund(ctx, r.ID); errors.Is(err, errGooRefundPaid) {
+		restErr(c, http.StatusConflict, "woocommerce_rest_cannot_delete", err.Error())
+		return
+	} else if err != nil {
 		restErr(c, http.StatusInternalServerError, "woocommerce_rest_cannot_delete", err.Error())
 		return
 	}

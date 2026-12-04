@@ -16,6 +16,7 @@ The admin you already know, on one binary and PostgreSQL, with 18 plugins built 
 </p>
 
 <p align="center">
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#why-pursae">Why Pursae</a> ·
   <a href="#tour">Tour</a> ·
@@ -25,6 +26,38 @@ The admin you already know, on one binary and PostgreSQL, with 18 plugins built 
   <a href="docs/GUIDE.md">Full guide</a> ·
   <a href="docs/developer/README.md">Developer docs</a>
 </p>
+
+## Benchmarks
+
+Same content (1,000 posts, 200 products), Twenty Twenty-Five and the same container limits on both sides (app 2 CPU /
+1 GiB, database 1 CPU / 1 GiB): WordPress 7.1.4 on PHP 8.3 with OPcache + JIT against Pursae 0.6.6, 10 concurrent
+requests, median of 3 × 20 s runs, Apple M2 Pro under Docker, 2026-12-03.
+
+- **No page cache**: every request renders the page from PostgreSQL / MariaDB.
+- **Pursae Cache**: pre-rendered pages, purged automatically on writes (built in, one switch).
+
+![Dynamic rendering throughput: WordPress on PHP 8.3 vs Pursae](docs/readme/bench/throughput-dynamic.png)
+
+![Pursae Cache throughput](docs/readme/bench/throughput-cache.png)
+
+Pursae is faster on every page without a cache (search: 98 vs 48 req/s, with a term found in 995 of the 1,000
+posts); with Pursae Cache on, cached pages serve 32,000–36,000 req/s.
+
+<details>
+<summary>With the usual plugins, memory and cold start (earlier run, 2026-11-09, Pursae 0.1.9)</summary>
+
+| | WordPress | Pursae |
+|---|---:|---:|
+| Single post with the usual plugins (Woo, Yoast, Polylang, ACF, Elementor, CF7 vs built-ins) | 19 req/s | **232 req/s** |
+| DB queries, home page with those plugins | 139 | **16** |
+| Memory idle, whole stack | 233 MiB | **95 MiB** |
+
+Cached pages tie with WordPress + WP Super Cache + nginx (31,414 vs 34,128 req/s on the home page) and cold start is
+the same.
+</details>
+
+All tables, every config and how to run it yourself (`make bench`, `bench/charts.py` draws these charts):
+[benchmarks](docs/developer/benchmarks.md), raw results in [`bench/results/`](bench/results/2026-12-03/summary.md).
 
 <p align="center">
   <img src="docs/readme/hero.webp" alt="The Welcome to Pursae card, shown on your first admin login" width="100%">
@@ -63,7 +96,7 @@ Ports, env vars, proxies, backups: **[docs/GUIDE.md](docs/GUIDE.md)**.
 <td width="25%" align="center"><h3>🐹</h3><b>One Go binary</b><br><sub>No PHP, no FPM, no extensions. Admin, editors and bundled themes are embedded.</sub></td>
 <td width="25%" align="center"><h3>🐘</h3><b>PostgreSQL 16 or 17</b><br><sub>Typed schema, JSONB, migrations on start.</sub></td>
 <td width="25%" align="center"><h3>🧩</h3><b>Wasm plugins</b><br><sub>Signed, sandboxed, permission-gated.</sub></td>
-<td width="25%" align="center"><h3>🚀</h3><b>Fast by default</b><br><sub>Built-in page cache, static Web Builder output. <a href="#performance-benchmarks">Numbers</a>.</sub></td>
+<td width="25%" align="center"><h3>🚀</h3><b>Fast by default</b><br><sub>Built-in page cache, static Web Builder output. <a href="#benchmarks">Numbers</a>.</sub></td>
 </tr>
 <tr>
 <td align="center"><h3>🖥️</h3><b>The admin you know</b><br><sub>The classic WordPress admin, 1:1, under <code>/wp-admin/</code>.</sub></td>
@@ -516,21 +549,6 @@ lets Claude, Cursor and other MCP clients run the site:
 - **Plugins** are Go compiled to signed Wasm, sandboxed and permission-gated — [plugin docs](docs/developer/plugins/index.md), [signing](docs/developer/plugins/packaging-and-signing.md).
 - **Built in**: the [18 plugins above](#built-in-plugins) ([what each replaces](docs/developer/benchmarks.md#whats-built-in)).
 - **Themes** are zip packages of templates and assets with no Go code in them — [theme packages](docs/theme-package.md); a marketplace of both on the [Hub](docs/developer/hub/index.md). A theme can still ship JavaScript that runs on your site, so install only themes you trust; the settings functions of theme templates return only the site's public settings.
-
-## Performance benchmarks
-
-Same content (1000 posts, 200 products), Twenty Twenty-Five, same container limits; WordPress 7.1.4 + PHP 8.3 OPcache
-against Pursae 0.1.9, Apple M2 Pro under Docker, 2026-11-09:
-
-| | WordPress | Pursae |
-|---|---:|---:|
-| Single post, no page cache | 58 req/s | **394 req/s** |
-| Single post with the usual plugins (Woo, Yoast, Polylang, ACF, Elementor, CF7 vs built-ins) | 19 req/s | **232 req/s** |
-| DB queries, home page with those plugins | 139 | **16** |
-| Memory idle, whole stack | 233 MiB | **95 MiB** |
-
-Cached pages tie (WP Super Cache + nginx ≈ Pursae Cache), cold start is the same, and WordPress' page cache serves
-search while Pursae's does not. Method, every config, all tables and `make bench`: [benchmarks](docs/developer/benchmarks.md).
 
 ## Security
 

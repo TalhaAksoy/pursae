@@ -178,7 +178,7 @@ func (s *Server) pllCaptureQueue(ctx context.Context, original, context, domain,
 	}
 	if !pc.scheduled {
 		pc.scheduled = true
-		time.AfterFunc(pllCaptureDelay, func() { s.pllCaptureSubmit() })
+		safeAfterFunc("multilang capture", pllCaptureDelay, func() { s.pllCaptureSubmit() })
 	}
 }
 

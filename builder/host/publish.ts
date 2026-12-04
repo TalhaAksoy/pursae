@@ -11,6 +11,10 @@ import { ERR, LIMITS, routes, type Boot, type LockResponse, type PublishRequest,
 import { isRestError, type RestClient } from './rest'
 import type { HostSession, HostUi } from './cms-host'
 import { t } from './i18n'
+import { tn } from './notices-tr'
+
+/** Server-render answers of a publish (internal/server/webbuilder_ssr.go, wbRESTPublish): busy or a failed render, both worth a retry. */
+const SERVER_RENDER_ERRORS = new Set(['wb_server_render_failed'])
 
 export interface LiveRenderer {
   renderStaticAsync(doc: DocState, opts: RenderOptions): Promise<RenderResult>
@@ -51,7 +55,7 @@ export interface PublishOutcome {
 
 /** Thrown when the user cancels a publish prompt; the message is shown as a toast. */
 export class PublishCancelled extends Error {
-  constructor(message = 'Publishing cancelled') {
+  constructor(message = tn('Publishing cancelled')) {
     super(message)
     this.name = 'PublishCancelled'
   }
@@ -90,11 +94,19 @@ export function buildPublishRequest(input: { doc: DocState; page: PageSettings }
 
 const byteLength = (s: string) => new TextEncoder().encode(s).length
 
-const STRIPPED_TEXT: Record<Stripped, string> = {
-  'html-sections': 'HTML sections were removed (your role may not publish unfiltered HTML).',
-  'custom-css': 'Custom CSS was removed (your role may not publish unfiltered HTML).',
-  markup: 'Some markup was cleaned up by the server.',
-  css: 'Some CSS rules were removed by the server.',
+/** What the server removed, in plain language (keys: contract Stripped). */
+export function strippedText(k: Stripped | string): string {
+  switch (k) {
+    case 'html-sections':
+      return tn("Your account can't publish custom code, so code sections were removed. An administrator can publish them for you.")
+    case 'custom-css':
+      return tn("Your account can't publish custom code, so your custom styles were removed. An administrator can publish them for you.")
+    case 'markup':
+      return tn('Some content was tidied up for safety. Check the published page.')
+    case 'css':
+      return tn('Some styles were removed for safety. If something looks broken, ask your administrator.')
+  }
+  return tn('Some content was removed for safety. Check the published page.')
 }
 
 export function successMessage(status: string, template = false): string {
@@ -102,39 +114,39 @@ export function successMessage(status: string, template = false): string {
   if (template) return status === 'publish' ? t('Template published') : t('Template saved as draft')
   switch (status) {
     case 'pending':
-      return 'Submitted for review'
+      return tn('Submitted for review')
     case 'draft':
-      return 'Saved as draft'
+      return tn('Saved as draft')
     case 'private':
-      return 'Published privately'
+      return tn('Published privately')
     case 'future':
-      return 'Scheduled'
+      return tn('Scheduled')
     default:
-      return 'Page published'
+      return tn('Page published')
   }
 }
 
 const when = (iso?: string) => {
   if (!iso) return ''
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : ` at ${d.toLocaleString()}`
+  return Number.isNaN(d.getTime()) ? '' : tn(' at {time}', { time: d.toLocaleString() })
 }
 
 /** Asks what to do about a page edited outside the builder; resolves when the user chose to replace those edits. */
 async function confirmReattach(ctx: PublishContext): Promise<void> {
   const choice = await ctx.ui.ask({
     tone: 'warning',
-    title: 'Edited outside the builder',
-    message: 'This page was changed in another editor. Publishing from the builder replaces those changes.',
+    title: tn('Edited outside the builder'),
+    message: tn('This page was changed in another editor. If you publish from here, this version replaces those changes.'),
     actions: [
-      { id: 'replace', label: 'Publish and replace', primary: true },
-      { id: 'leave', label: 'Leave the builder', href: ctx.boot.links.editPost },
-      { id: 'cancel', label: 'Cancel' },
+      { id: 'replace', label: tn('Publish and replace'), primary: true },
+      { id: 'leave', label: tn('Leave the builder'), href: ctx.boot.links.editPost },
+      { id: 'cancel', label: tn('Cancel') },
     ],
   })
   if (choice === 'leave') {
     ctx.navigate(ctx.boot.links.editPost)
-    throw new PublishCancelled('Leaving the builder')
+    throw new PublishCancelled(tn('Leaving the builder'))
   }
   if (choice !== 'replace') throw new PublishCancelled()
   ctx.session.reattach = true
@@ -144,7 +156,7 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
   const { boot, rest, ui, session } = ctx
   if (session.stopped) {
     ui.showReload()
-    throw new Error('Reload the editor before publishing.')
+    throw new Error(tn('Reload the editor before publishing.'))
   }
   if (session.detached && !session.reattach) await confirmReattach(ctx)
 
@@ -153,12 +165,13 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
     const live = await ctx.loadRenderer()
     render = await live.renderStaticAsync(input.doc, renderOptions(boot))
   } catch (e) {
-    throw new Error(`The page could not be rendered for publishing${e instanceof Error && e.message ? `: ${e.message}` : '.'}`)
+    console.error('[web-builder] renderStatic failed', e)
+    throw new Error(tn('The page could not be prepared for publishing. Reload the page and try again.'))
   }
   if (render.renderer !== boot.rendererVersion) {
     session.stop('renderer')
-    ui.showReload('This editor is out of date. Reload it to publish; your changes are kept as a draft.')
-    throw new Error('The editor is out of date. Reload it to publish.')
+    ui.showReload(tn('This editor is out of date. Reload it to publish; your changes are kept as a draft.'))
+    throw new Error(tn('The editor is out of date. Reload it to publish.'))
   }
 
   const scheduleAt = ctx.scheduleAt?.() ?? ''
@@ -166,7 +179,7 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
   for (let attempt = 0; attempt < 4; attempt++) {
     const body = buildPublishRequest(input, render, { baseRev: session.baseRev, status, reattach: session.reattach, date: scheduleAt })
     const raw = JSON.stringify(body)
-    if (byteLength(raw) > LIMITS.maxDocBytes) throw new Error(`The page is too large to publish (limit ${LIMITS.maxDocBytes >> 20} MB). Remove some sections or large images.`)
+    if (byteLength(raw) > LIMITS.maxDocBytes) throw new Error(tn('This page is too large to publish (limit {mb} MB). Remove large images or some sections and try again.', { mb: LIMITS.maxDocBytes >> 20 }))
     try {
       const r = await rest.request<PublishResponse>('POST', routes.publish(boot.document.postId), { json: body })
       const out = r.data
@@ -177,10 +190,10 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
       const permalink = (isTemplate && ctx.previewUrl?.()) || out.permalink
       const stripped = Array.isArray(out.stripped) ? out.stripped : []
       if (stripped.length) {
-        ui.notify({ tone: 'warning', title: message, message: stripped.map((k) => STRIPPED_TEXT[k] ?? k).join(' ') })
+        ui.notify({ tone: 'warning', title: message, message: [...new Set(stripped.map(strippedText))].join(' ') })
       }
       if (permalink) {
-        ui.notify({ tone: 'success', message: `${message}.`, actions: [{ id: 'view', label: isTemplate ? t('Preview on the site') : 'View page', href: permalink, external: true }], timeout: 8000 })
+        ui.notify({ tone: 'success', message: `${message}.`, actions: [{ id: 'view', label: isTemplate ? t('Preview on the site') : tn('View page'), href: permalink, external: true }], timeout: 8000 })
       }
       return { message, permalink, rev: out.rev, status: out.status, stripped }
     } catch (e) {
@@ -188,18 +201,18 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
       if (e.code === ERR.apiMismatch) {
         session.stop('api')
         ui.showReload()
-        throw new Error('The editor was updated on the server. Reload to publish.')
+        throw new Error(tn('The editor was updated. Reload to publish.'))
       }
       if (e.code === ERR.revConflict) {
         const by = e.data.modifiedBy?.name
         const choice = await ui.ask({
           tone: 'warning',
-          title: 'This page was published by someone else',
-          message: `${by ? by : 'Another user'} published this page${when(e.data.modified)} after you started editing. Publishing now replaces their version.`,
+          title: tn('This page was published by someone else'),
+          message: tn('{name} published this page{when} after you started editing. Publishing now replaces their version.', { name: by || tn('Another user'), when: when(e.data.modified) }),
           actions: [
-            { id: 'overwrite', label: 'Publish mine anyway', primary: true },
-            { id: 'reload', label: 'Load their version' },
-            { id: 'cancel', label: 'Cancel' },
+            { id: 'overwrite', label: tn('Publish mine anyway'), primary: true },
+            { id: 'reload', label: tn('Load their version') },
+            { id: 'cancel', label: tn('Cancel') },
           ],
         })
         if (choice === 'overwrite') {
@@ -213,7 +226,7 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
           session.stop('reload')
           await rest.request('DELETE', routes.autosave(boot.document.postId)).catch(() => undefined)
           ctx.reload()
-          throw new PublishCancelled('Loading the latest version…')
+          throw new PublishCancelled(tn('Loading the latest version…'))
         }
         throw new PublishCancelled()
       }
@@ -224,14 +237,14 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
         continue
       }
       if (e.code === ERR.locked) {
-        const holder = e.data.lock?.user?.name ?? 'Another user'
+        const holder = e.data.lock?.user?.name ?? tn('Another user')
         const choice = await ui.ask({
           tone: 'warning',
-          title: 'Someone else is editing',
-          message: `${holder} is editing this page right now. Take over to publish your version.`,
+          title: tn('Someone else is editing'),
+          message: tn('{name} is editing this page right now. Take over to publish your version.', { name: holder }),
           actions: [
-            { id: 'take', label: 'Take over and publish', primary: true },
-            { id: 'cancel', label: 'Cancel' },
+            { id: 'take', label: tn('Take over and publish'), primary: true },
+            { id: 'cancel', label: tn('Cancel') },
           ],
         })
         if (choice !== 'take') throw new PublishCancelled()
@@ -242,14 +255,20 @@ export async function publishDocument(ctx: PublishContext, input: { doc: DocStat
         const first = e.data.errors?.[0]
         if (first?.code === 'bad_renderer') {
           session.stop('renderer')
-          ui.showReload('This editor is out of date. Reload it to publish; your changes are kept as a draft.')
+          ui.showReload(tn('This editor is out of date. Reload it to publish; your changes are kept as a draft.'))
         }
-        const extra = (e.data.errors?.length ?? 0) > 1 ? ` (and ${e.data.errors!.length - 1} more)` : ''
-        throw new Error(first ? `The page could not be published: ${first.message}${extra}` : e.message)
+        console.error('[web-builder] publish rejected', e.data.errors ?? e.message)
+        throw new Error(tn('Part of this page cannot be published. Undo your last changes and try again.'))
       }
-      if (e.code === ERR.tooLarge) throw new Error('The page is too large to publish. Remove some sections or large images.')
+      if (e.code === ERR.tooLarge) throw new Error(tn('This page is too large to publish. Remove large images or some sections and try again.'))
+      if (SERVER_RENDER_ERRORS.has(e.code)) {
+        // The server draws this page itself (stored code sections, serverRender) and could not right
+        // now: busy or failed. The detail is technical; the draft is kept, so trying again is safe.
+        console.error('[web-builder] publish: server render', e.code, e.message)
+        throw new Error(tn('The page could not be prepared for publishing right now. Wait a few seconds and try again; your changes are kept as a draft.'))
+      }
       throw new Error(e.message)
     }
   }
-  throw new Error('The page could not be published. Try again.')
+  throw new Error(tn('The page could not be published. Try again.'))
 }

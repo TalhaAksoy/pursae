@@ -324,7 +324,7 @@ func registerMoreQueryBlocks(s *Server) {
 		if format == "" {
 			format = rc.s.settings.String("date_format")
 		}
-		out := `<time datetime="` + t.Format(time.RFC3339) + `">` + html.EscapeString(wp.FormatDate(t, format)) + `</time>`
+		out := `<time datetime="` + t.Format(time.RFC3339) + `">` + html.EscapeString(rc.s.siteDate(t, format)) + `</time>`
 		if attrBool(b, "isLink", true) {
 			out = `<a href="` + html.EscapeString(rc.s.commentLink(cs.post, rc.lb, cs.page, 0, cs.cm.ID)) + `">` + out + `</a>`
 		}

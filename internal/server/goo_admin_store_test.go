@@ -573,9 +573,16 @@ func TestGooStoreOrderEditor(t *testing.T) {
 	if !strings.Contains(body, "Broken") || !strings.Contains(body, "Net Payment:") || !strings.Contains(body, `<small class="refunded">-1</small>`) {
 		t.Error("refund not shown in the items box")
 	}
-	// Delete the refund.
+	// A refund paid back through the gateway cannot be deleted (it would make the order refundable again).
 	refunds, _ := srv.gooRefunds(ctx, id)
 	f = gooOrderForm(t, body)
+	f.Set("goo_do", "delete_refund:"+itoa64(refunds[0].ID))
+	post(t, c, page, f)
+	if srv.gooTotalRefunded(ctx, id) == 0 {
+		t.Error("a gateway refund was deleted")
+	}
+	// A manual refund record can be deleted.
+	_, _ = srv.store.Pool.Exec(ctx, `UPDATE goo_orders SET meta = meta - '_refunded_payment' WHERE id = $1`, refunds[0].ID)
 	f.Set("goo_do", "delete_refund:"+itoa64(refunds[0].ID))
 	post(t, c, page, f)
 	if srv.gooTotalRefunded(ctx, id) != 0 {

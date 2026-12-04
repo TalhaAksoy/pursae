@@ -19,6 +19,7 @@ import (
 
 	"wpgo/internal/config"
 	"wpgo/internal/i18n"
+	"wpgo/internal/wp"
 )
 
 // The admin in the user's language, like WordPress: Settings › General › Site Language picks the
@@ -433,4 +434,17 @@ func (s *Server) adminHTML(c *gin.Context, status int, page string) {
 		}
 	}
 	c.Data(status, "text/html; charset=utf-8", out)
+}
+
+// siteDate is date_i18n() for front-end output: t in a PHP date format with the month and weekday
+// names of the site language. With Multi Language on, dates stay English here and the language
+// switcher's date pass reformats them per language (golylang_dates.go parses the English text).
+func (s *Server) siteDate(t time.Time, format string) string {
+	var names *wp.DateNames
+	if s.lang != nil && !s.golylangOn() {
+		if cat := s.lang.Catalog(s.siteLocale()); !cat.Empty() {
+			names = cat.DateNames()
+		}
+	}
+	return wp.FormatDateNames(t, format, names)
 }

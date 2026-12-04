@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -213,13 +214,16 @@ type wbThemesResponse struct {
 	Themes   []wbThemeCard  `json:"themes"`
 	Existing map[string]int `json:"existing"`
 	Source   string         `json:"source"` // "" or why the library is not available
+	// StoreOn: Pursae Commerce is on. While it is off a store theme's shop links lead nowhere, so
+	// the dialog says so and the import leaves them out of the menus (wbThemeMenus).
+	StoreOn bool `json:"storeOn"`
 }
 
 func (s *Server) wbRESTThemes(c *gin.Context, r *restRequest) {
 	if wbThemeUser(c, false) == nil {
 		return
 	}
-	resp := wbThemesResponse{Themes: []wbThemeCard{}, Existing: map[string]int{}}
+	resp := wbThemesResponse{Themes: []wbThemeCard{}, Existing: map[string]int{}, StoreOn: s.gooOn()}
 	themes, err := s.wbThemeLibrary(c)
 	if err != nil {
 		resp.Source = "The theme library is not available: " + err.Error()
@@ -656,7 +660,8 @@ func (s *Server) wbRESTThemeFinish(c *gin.Context, r *restRequest) {
 
 // wbThemeMenus creates the demo menus of the theme (named after the demo's menus, reused when a menu
 // of that name exists) and assigns them to the locations of the active theme. Items that point at
-// a demo page the import did not make are left out.
+// a demo page the import did not make are left out, and so are store links (with their sub-items)
+// while Pursae Commerce is off: they would only lead to "page not found".
 func (s *Server) wbThemeMenus(ctx context.Context, lt *libraryTheme, fsys fs.FS, pages map[string]int64) (int, error) {
 	d := wbThemeDemo(fsys, lt, lt.Manifest)
 	if d == nil || len(d.Menus) == 0 {
@@ -670,6 +675,7 @@ func (s *Server) wbThemeMenus(ctx context.Context, lt *libraryTheme, fsys fs.FS,
 	if err != nil {
 		return 0, err
 	}
+	storeOn := s.gooOn()
 	made := 0
 	for _, mn := range d.Menus {
 		if mn.Location == "" || !registered[mn.Location] {
@@ -698,6 +704,9 @@ func (s *Server) wbThemeMenus(ctx context.Context, lt *libraryTheme, fsys fs.FS,
 						}
 						mi.Kind, mi.Object, mi.TargetID = "post_type", "page", pid
 					case it.URL != "":
+						if !storeOn && wbThemeStoreLink(it.URL) {
+							continue
+						}
 						mi.Kind, mi.Object, mi.URL = "custom", "custom", it.URL
 					default:
 						continue
@@ -722,4 +731,23 @@ func (s *Server) wbThemeMenus(ctx context.Context, lt *libraryTheme, fsys fs.FS,
 		}
 	}
 	return made, nil
+}
+
+// wbThemeStorePaths are the store addresses the library themes link to (Pursae Commerce's default
+// permalinks: shop, cart, checkout, account, product and its category/tag archives).
+var wbThemeStorePaths = []string{"/shop", "/cart", "/checkout", "/my-account", "/product", "/product-category", "/product-tag"}
+
+// wbThemeStoreLink reports whether a demo menu link is a store page (relative, as the demos write
+// them, or on any host: only the path counts).
+func wbThemeStoreLink(u string) bool {
+	p := u
+	if pu, err := url.Parse(u); err == nil {
+		p = pu.Path
+	}
+	for _, sp := range wbThemeStorePaths {
+		if p == sp || strings.HasPrefix(p, sp+"/") {
+			return true
+		}
+	}
+	return false
 }

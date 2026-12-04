@@ -7,6 +7,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, Layers, LoaderCircle, X } from 'lucide-react'
 import { t } from './i18n'
 import type { ThemeCard, ThemeLibraryController } from './theme-library'
+import { tl } from './theme-library-tr'
 
 const BTN = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-50'
 const PRIMARY = BTN + ' bg-accent text-white hover:brightness-110'
@@ -111,7 +112,13 @@ function Confirm({ c, card }: { c: ThemeLibraryController; card: ThemeCard }) {
         ) : (
           <p className="text-ink-400">{t('Your site has no templates yet, so nothing is replaced. Your posts, pages and settings stay as they are.')}</p>
         )}
-        {card.store && <p className="text-[12px] text-ink-500">{t('Shop pages (products, cart, checkout) keep using Pursae Commerce; the theme only designs the header, footer and the pages around them.')}</p>}
+        {card.store && s.data?.storeOn === false ? (
+          <p role="note" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[12.5px] text-amber-100">
+            {tl('This theme includes a shop, but Pursae Commerce is off. Its shop links are left out of the menus; buttons in the design that lead to shop pages show “page not found” until you turn Pursae Commerce on under Plugins.')}
+          </p>
+        ) : (
+          card.store && <p className="text-[12px] text-ink-500">{t('Shop pages (products, cart, checkout) keep using Pursae Commerce; the theme only designs the header, footer and the pages around them.')}</p>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" className={SECONDARY} onClick={c.back}>
             <ArrowLeft size={14} /> {t('Back')}

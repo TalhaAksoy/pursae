@@ -439,7 +439,7 @@ func (s *Server) frontEndEmailConfirmed(c *gin.Context, ok bool) {
 		s.gooRedirect(c, s.gooAccountURL(c.Request.Context(), "edit-account"))
 		return
 	}
-	c.Redirect(http.StatusFound, s.frontEndHome(c))
+	c.Redirect(http.StatusFound, s.frontEndHome(c, currentUser(c)))
 }
 
 // sendEmailChangeConfirmation is send_confirmation_on_profile_email(): stores the pending address in

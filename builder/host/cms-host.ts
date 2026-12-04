@@ -25,6 +25,7 @@ import { publishKitOverrides, withoutKits } from './elements/kitstyle'
 import { ScheduleController } from './tools'
 import { createRest, isRestError, uploadMedia, type FetchLike, type RestClient } from './rest'
 import { DynStore } from './dynamic'
+import { tn } from './notices-tr'
 import { TemplateController, readTemplate, templateLive } from './template'
 
 /** Autosave debounce and minimum gap between two autosave requests (contract AutosaveMinMillis). */
@@ -156,8 +157,8 @@ export class HostUi {
   }
 
   /** The blocking "reload the editor" notice (API mismatch, stale bundle). */
-  showReload(message = 'The editor was updated on the server. Reload to keep working; your last autosaved draft stays on the server.') {
-    void this.ask({ key: 'reload', tone: 'error', title: 'Reload required', message, actions: [{ id: 'reload', label: 'Reload', primary: true }] }).then((a) => {
+  showReload(message = tn('The editor was updated. Reload to keep working; your last saved draft is kept.')) {
+    void this.ask({ key: 'reload', tone: 'error', title: tn('Reload required'), message, actions: [{ id: 'reload', label: tn('Reload'), primary: true }] }).then((a) => {
       if (a === 'reload') this.reload()
     })
   }
@@ -267,6 +268,19 @@ export interface AutosaverDeps {
   timers?: Timers
 }
 
+/**
+ * Autosave answers retrying cannot fix: the same body is rejected again. 401/403 (the nonce is
+ * refreshed by rest.ts), 408/429 (wait and retry) and 409 (handled) stay transient.
+ */
+export const isPermanentSaveError = (status: number) => status >= 400 && status < 500 && ![401, 403, 408, 409, 429].includes(status)
+
+/** The persistent notice of a permanent autosave failure: what happened and what to do. */
+export function permanentSaveMessage(status: number): string {
+  if (status === 413) return tn('This page is too large to save. Remove large images or some sections and try again.')
+  if (status === 404) return tn('This page no longer exists, so your changes cannot be saved. Copy anything you need, then reload.')
+  return tn('Part of this page cannot be saved. Undo your last change and try again.')
+}
+
 /** Retry delays after a failed autosave (the last one repeats). */
 export const AUTOSAVE_RETRY_MS = [5_000, 15_000, 30_000, 60_000]
 
@@ -289,6 +303,11 @@ export class Autosaver {
   private failures = 0
   private generation = 0
   private held = false
+  /** HTTP status of a failure that retrying cannot fix (413, 400, 404, 422…): no automatic retries until the next change. */
+  private stuck = 0
+  /** The status the persistent notice was shown for, and that notice. */
+  private reported = 0
+  private noticeId = 0
   private readonly min: number
   private readonly now: () => number
   private readonly timers: Timers
@@ -309,6 +328,7 @@ export class Autosaver {
     this.latest = { doc, page }
     const p = new Promise<void>((resolve, reject) => this.waiters.push({ resolve, reject }))
     if (this.failures > 0) this.clearTimer() // a new change does not wait out the retry backoff
+    this.stuck = 0 // a new change may have fixed a permanent error (e.g. a large image removed): try once more
     this.schedule(0)
     return p
   }
@@ -344,7 +364,7 @@ export class Autosaver {
   }
 
   private schedule(delay: number) {
-    if (this.held || this.inflight || this.timer !== null) return
+    if (this.held || this.stuck || this.inflight || this.timer !== null) return
     const wait = Math.max(delay, this.lastStart + this.min - this.now())
     this.timer = this.timers.set(() => {
       this.timer = null
@@ -377,13 +397,18 @@ export class Autosaver {
         }
         session.lastSavedJson = json
         this.failures = 0
+        this.stuck = 0
+        if (this.reported) {
+          this.reported = 0
+          ui.dismiss(this.noticeId)
+        }
         if (typeof r.data?.rev === 'number' && r.data.rev > session.baseRev && !session.newerRevNotified) {
           session.newerRevNotified = true
           ui.notify({
             key: 'newer-rev',
             tone: 'warning',
-            title: 'Published elsewhere',
-            message: 'Someone else published this page after you opened it. Your changes are saved as your draft; publishing will ask before replacing their version.',
+            title: tn('Published elsewhere'),
+            message: tn('Someone else published this page after you opened it. Your changes are saved as your draft; publishing will ask before replacing their version.'),
           })
         }
         for (const w of batch) w.resolve()
@@ -400,16 +425,32 @@ export class Autosaver {
         }
         // The change stays pending (unless a newer one replaced it) and is retried with backoff.
         this.latest ??= item
+        if (isRestError(e) && isPermanentSaveError(e.status)) {
+          // Retrying sends the same rejected body: stop and say once what to do. The change stays
+          // pending (unload warning); the next edit tries again.
+          this.stuck = e.status
+          this.failures = 0
+          console.error(`[web-builder] autosave rejected (HTTP ${e.status})`, e.code, e.message)
+          if (this.reported !== e.status) {
+            this.reported = e.status
+            this.noticeId = ui.notify({ key: 'autosave', tone: 'error', title: tn('Changes could not be saved'), message: permanentSaveMessage(e.status) })
+          }
+          // Rejected, so the editor shows "not saved" (never "saved"), but quiet: the lasting
+          // notice above already says what happened, the editor adds no toast of its own.
+          const quiet = Object.assign(new Error(tn('Changes could not be saved')), { quiet: true })
+          for (const w of batch) w.reject(quiet)
+          return
+        }
         const retry = AUTOSAVE_RETRY_MS[Math.min(this.failures, AUTOSAVE_RETRY_MS.length - 1)]
         this.failures++
-        const err = new Error(isRestError(e) && e.status !== 0 ? `Changes could not be saved: ${e.message}` : 'Changes could not be saved. Check your connection; saving is retried.')
+        const err = new Error(isRestError(e) && e.status !== 0 ? tn('Changes could not be saved: {reason}', { reason: e.message }) : tn('Changes could not be saved. Check your connection; saving is retried.'))
         for (const w of batch) w.reject(err)
         this.inflight = null
         this.schedule(retry)
         throw err
       } finally {
         this.inflight = null
-        if (this.latest) this.schedule(this.min)
+        if (this.latest && !this.stuck) this.schedule(this.min)
       }
     })()
     this.inflight = task
@@ -716,7 +757,7 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
       try {
         return toAsset(await uploadMedia(rest, file, postId))
       } catch (e) {
-        throw new Error(isRestError(e) ? `${file.name}: ${e.message}` : `${file.name} could not be uploaded.`)
+        throw new Error(isRestError(e) ? tn('{file}: {reason}', { file: file.name, reason: e.message }) : tn('{file} could not be uploaded.', { file: file.name }))
       }
     },
     pick: (kind: MediaKind) => ui.pickMedia(kind),
@@ -753,11 +794,11 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
       .ask({
         key: 'locked',
         tone: 'warning',
-        title: 'Someone else is editing',
-        message: `${name || 'Another user'} is editing this page. Your changes are saved as your own draft; take over to publish them.`,
+        title: tn('Someone else is editing'),
+        message: tn('{name} is editing this page. Your changes are saved as your own draft; take over to publish them.', { name: name || tn('Another user') }),
         actions: [
-          { id: 'take', label: 'Take over', primary: true },
-          { id: 'exit', label: 'Exit', href: boot.links.exit },
+          { id: 'take', label: tn('Take over'), primary: true },
+          { id: 'exit', label: tn('Exit'), href: boot.links.exit },
         ],
       })
       .then((a) => {
@@ -781,6 +822,7 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
     schedule,
     loadDoc: () => (initial.doc ? withoutKits(initial.doc) : initial.doc),
     loadPage: () => initial.page,
+    pageStatus: boot.document.status,
     // The element editor's class and variable edits (doc.wbKits) are kit drafts, not page content.
     saveDraft: (doc, page) => autosaver.save(withoutKits(doc), page),
     // The builder hands every change over at once; the Autosaver debounces (AUTOSAVE_MIN_MS), so an
@@ -794,7 +836,7 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
         templates?.markPublished()
         // The design's class and variable edits of this page's kits go live with it (element editor).
         await publishKitOverrides()
-        return { message: out.message, permalink: out.permalink }
+        return { message: out.message, permalink: out.permalink, status: out.status }
       } finally {
         // Edits made while publishing were held back; one that differs from the published input
         // is saved now as the new draft.
@@ -805,7 +847,7 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
     fontsCss: fontsBase(boot),
     siteUrl: boot.links.site.replace(/\/+$/, ''),
     exitUrl: boot.links.exit || undefined,
-    submitForm: async (): Promise<FormResult> => ({ ok: false, message: 'Forms are sent from the published page.' }),
+    submitForm: async (): Promise<FormResult> => ({ ok: false, message: tn('Forms are sent from the published page.') }),
     ai: HOST_AI_OFF,
     locale: boot.locale || 'en_US',
     dynamic: dyn.get,
@@ -829,17 +871,41 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
           .ask({
             key: 'draft',
             tone: 'info',
-            message: `Your unpublished changes${savedAt(initial.draft.savedAt)} were restored.`,
+            message: tn('Your unpublished changes{when} were restored.', { when: savedAt(initial.draft.savedAt) }),
             actions: [
-              { id: 'keep', label: 'Keep', primary: true },
-              { id: 'discard', label: 'Discard changes' },
+              { id: 'keep', label: tn('Keep'), primary: true },
+              { id: 'discard', label: tn('Discard changes') },
             ],
           })
           .then(async (a) => {
             if (a !== 'discard') return
+            const sure = await ui.ask({
+              key: 'draft',
+              tone: 'error',
+              title: tn('Discard your unpublished changes?'),
+              message: tn('The page goes back to its published version. This cannot be undone.'),
+              actions: [
+                { id: 'discard', label: tn('Discard changes'), primary: true },
+                { id: 'cancel', label: tn('Keep my changes') },
+              ],
+            })
+            if (sure !== 'discard' || disposed) return
             session.stop('reload')
             await autosaver.cancel() // a save in flight must land before the DELETE, not after it
-            await rest.request('DELETE', routes.autosave(postId)).catch(() => undefined)
+            try {
+              await rest.request('DELETE', routes.autosave(postId))
+            } catch (e) {
+              console.error('[web-builder] discarding the draft failed', e)
+              const again = await ui.ask({
+                key: 'draft',
+                tone: 'error',
+                title: tn('Your changes could not be discarded'),
+                message: tn('They are still saved as your draft. Reload the page and try again.'),
+                actions: [{ id: 'reload', label: tn('Reload'), primary: true }],
+              })
+              if (again === 'reload') reload()
+              return
+            }
             reload()
           })
       }
@@ -847,9 +913,9 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
         ui.notify({
           key: 'detached',
           tone: 'warning',
-          title: 'Edited outside the builder',
-          message: 'This page was changed in another editor. The live page shows that version until you publish from the builder, which replaces it.',
-          actions: [{ id: 'leave', label: 'Leave the builder', href: boot.links.editPost }],
+          title: tn('Edited outside the builder'),
+          message: tn('This page was changed in another editor. If you publish from here, this version replaces those changes.'),
+          actions: [{ id: 'leave', label: tn('Leave the builder'), href: boot.links.editPost }],
         })
       }
       if (boot.document.lock) showLocked(boot.document.lock.user?.name)
@@ -872,17 +938,17 @@ export function createCmsHost(boot: Boot, deps: CmsHostDeps = {}): CmsHost {
 
 const savedAt = (iso: string) => {
   const t = time(iso)
-  return Number.isFinite(t) ? ` from ${new Date(t).toLocaleString()}` : ''
+  return Number.isFinite(t) ? tn(' from {time}', { time: new Date(t).toLocaleString() }) : ''
 }
 
 /** Client-side checks before an upload (the server checks again). */
 export function checkUpload(boot: Boot, file: File, kind: MediaKind) {
-  if (!boot.caps.uploadFiles) throw new Error('You are not allowed to upload files.')
-  if (kind === 'image' && !/^image\//.test(file.type)) throw new Error(`${file.name} is not an image.`)
+  if (!boot.caps.uploadFiles) throw new Error(tn('You are not allowed to upload files.'))
+  if (kind === 'image' && !/^image\//.test(file.type)) throw new Error(tn('{file} is not an image. Choose a JPG, PNG, GIF, WebP or SVG file.', { file: file.name }))
   const types = boot.media?.types ?? []
-  if (types.length && file.type && !types.includes(file.type)) throw new Error(`${file.name}: this file type is not allowed.`)
+  if (types.length && file.type && !types.includes(file.type)) throw new Error(tn('{file}: this file type is not allowed.', { file: file.name }))
   const max = boot.media?.maxUploadBytes ?? 0
-  if (max > 0 && file.size > max) throw new Error(`${file.name} is larger than the upload limit (${formatBytes(max)}).`)
+  if (max > 0 && file.size > max) throw new Error(tn('{file} is larger than the upload limit ({size}).', { file: file.name, size: formatBytes(max) }))
 }
 
 export const formatBytes = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(n % (1 << 20) ? 1 : 0)} MB` : `${Math.round(n / 1024)} KB`)

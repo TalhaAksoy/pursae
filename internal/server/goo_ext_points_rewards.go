@@ -798,6 +798,10 @@ func gptsAccountRender(s *Server, c *gin.Context, arg string) template.HTML {
 
 // gptsAdmin is Goocommerce › Points & Rewards: Manage Points, Points Log and category points.
 func (s *Server) gptsAdmin(c *gin.Context) {
+	if !s.gooExtOn(gptsKey) {
+		c.String(http.StatusNotFound, "The Points and Rewards extension is not active.")
+		return
+	}
 	ctx := c.Request.Context()
 	if c.Request.Method == "POST" {
 		if !s.checkNonce(c, "gpts-admin") {
