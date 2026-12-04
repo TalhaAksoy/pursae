@@ -12,6 +12,14 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- **Web Builder: a publish whose request ended stores nothing.** The publish checks the request context
+  after sanitizing the snapshot and again immediately before its transaction commits, so a client that went
+  away no longer stores a revision, a snapshot or a publish; it is answered 499 `wb_publish_cancelled`. A
+  page that keeps stored privileged sections and needs a server render for it now stops when the renderer
+  is busy (422 `wb_server_render_failed`, the answer a server-render publish gives for a failed render) or
+  when the request ended while it
+  waited, instead of storing a snapshot without those sections' frames and custom CSS.
+
 - **Pursae Commerce subscriptions:** a copy of a subscription read before someone else changed its status
   can no longer write the old status back, so the hourly renewal job cannot undo a cancellation and charge
   the card. The job re-reads each due subscription before renewing it.
