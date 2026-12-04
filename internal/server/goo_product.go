@@ -112,6 +112,11 @@ type gooProduct struct {
 	Meta              map[string]any
 
 	parent *gooProduct // a variation's parent, loaded on demand
+
+	// loadedStock is stock_quantity as read (stockLoaded: the product came from the database). A save
+	// that leaves the quantity as it was read keeps a quantity orders changed meanwhile.
+	loadedStock *int
+	stockLoaded bool
 }
 
 const gooProductCols = `p.post_id, p.type, p.sku, p.regular_price::float8, p.sale_price::float8, p.sale_from, p.sale_to, p.price::float8,
@@ -149,6 +154,11 @@ func gooScanProduct(row pgx.Row) (*gooProduct, error) {
 	}
 	if p.VariationAttrs == nil {
 		p.VariationAttrs = map[string]string{}
+	}
+	p.stockLoaded = true
+	if p.StockQuantity != nil {
+		v := *p.StockQuantity
+		p.loadedStock = &v
 	}
 	return p, nil
 }
@@ -355,6 +365,11 @@ func (s *Server) gooStockStatusFor(qty int, backorders string) string {
 	return "outofstock"
 }
 
+// gooStockKept is true when a product save left the quantity as it was read while orders (or another
+// save) changed the stored one since: the stored quantity and status stay (a whole-row write would sell
+// those units again). A save that sets a new quantity writes it.
+const gooStockKept = `($44::boolean AND $14::integer IS NOT DISTINCT FROM $45::integer AND goo_products.stock_quantity IS DISTINCT FROM $45::integer)`
+
 func (s *Server) gooWriteProductData(ctx context.Context, p *gooProduct) error {
 	downloads, _ := json.Marshal(nonNilSlice(p.Downloads))
 	attrs, _ := json.Marshal(nonNilSlice(p.Attributes))
@@ -379,7 +394,9 @@ func (s *Server) gooWriteProductData(ctx context.Context, p *gooProduct) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
 		$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43, now())
 		ON CONFLICT (post_id) DO UPDATE SET type=$2, sku=$3, regular_price=$4, sale_price=$5, sale_from=$6, sale_to=$7, price=$8,
-		min_price=$9, max_price=$10, tax_status=$11, tax_class=$12, manage_stock=$13, stock_quantity=$14, stock_status=$15,
+		min_price=$9, max_price=$10, tax_status=$11, tax_class=$12, manage_stock=$13,
+		stock_quantity = CASE WHEN `+gooStockKept+` THEN goo_products.stock_quantity ELSE $14 END,
+		stock_status = CASE WHEN `+gooStockKept+` THEN goo_products.stock_status ELSE $15 END,
 		backorders=$16, low_stock_amount=$17, sold_individually=$18, weight=$19, length=$20, width=$21, height=$22,
 		shipping_class_id=$23, virtual=$24, downloadable=$25, downloads=$26, download_limit=$27, download_expiry=$28,
 		purchase_note=$29, upsell_ids=$30, cross_sell_ids=$31, children=$32, product_url=$33, button_text=$34, attributes=$35,
@@ -389,7 +406,7 @@ func (s *Server) gooWriteProductData(ctx context.Context, p *gooProduct) error {
 		p.MinPrice, p.MaxPrice, p.TaxStatus, p.TaxClass, p.ManageStock, p.StockQuantity, p.StockStatus, p.Backorders, p.LowStockAmount,
 		p.SoldIndividually, p.Weight, p.Length, p.Width, p.Height, shipClass, p.Virtual, p.Downloadable, downloads, p.DownloadLimit,
 		p.DownloadExpiry, p.PurchaseNote, ids(p.UpsellIDs), ids(p.CrossSellIDs), ids(p.Children), p.ProductURL, p.ButtonText, attrs,
-		defAttrs, varAttrs, ids(p.GalleryIDs), p.ImageID, p.Featured, p.CatalogVisibility, p.Description, meta)
+		defAttrs, varAttrs, ids(p.GalleryIDs), p.ImageID, p.Featured, p.CatalogVisibility, p.Description, meta, p.stockLoaded, p.loadedStock)
 	if err != nil {
 		return err
 	}

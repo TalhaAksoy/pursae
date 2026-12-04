@@ -287,7 +287,7 @@ func (s *Server) hgKickDelivery(id int64, wait time.Duration) {
 		safeGo("headlessgo_webhooks.hgKickDelivery", run)
 		return
 	}
-	time.AfterFunc(wait, run)
+	safeAfterFunc("headless webhook", wait, run)
 }
 
 // hgDelivery is one logged attempt.

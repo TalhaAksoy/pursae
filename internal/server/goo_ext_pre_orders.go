@@ -437,6 +437,10 @@ func (s *Server) gpreReleaseDue(ctx context.Context) {
 
 // gpreAdmin is Goocommerce › Pre-orders: products with pre-orders and their actions, and the orders.
 func (s *Server) gpreAdmin(c *gin.Context) {
+	if !s.gooExtOn(gpreKey) {
+		c.String(404, "The Pre-Orders extension is not active.")
+		return
+	}
 	ctx := c.Request.Context()
 	if c.Request.Method == "POST" {
 		if !s.checkNonce(c, "gpre-actions") {

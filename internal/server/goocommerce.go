@@ -166,7 +166,13 @@ func (s *Server) gooCreatePages(ctx context.Context, authorID int64) error {
 			_ = s.store.Pool.QueryRow(ctx, `SELECT id FROM posts WHERE type = 'page' AND status = 'publish' AND slug = $1 ORDER BY id LIMIT 1`, pg.Slug).Scan(&existing)
 		}
 		if existing == 0 {
-			p := &store.Post{Type: "page", Slug: pg.Slug, Title: pg.Title, Content: pg.Content, Status: "publish", AuthorID: authorID,
+			// The title in the site language (Sepet, Ödeme, Hesabım); the slug stays the one themes and
+			// links expect.
+			title := pg.Title
+			if s.lang != nil {
+				title = s.lang.Catalog(s.siteLocale()).T(pg.Title)
+			}
+			p := &store.Post{Type: "page", Slug: pg.Slug, Title: title, Content: pg.Content, Status: "publish", AuthorID: authorID,
 				CommentStatus: "closed", PingStatus: "closed", Meta: map[string]any{}}
 			if err := s.store.InsertPost(ctx, p); err != nil {
 				return err
@@ -205,9 +211,29 @@ func (s *Server) gooActivate(c *gin.Context) error {
 		vals[gooOptPrefix+"email_from_name"] = s.settings.String("blogname")
 		vals[gooOptPrefix+"email_from_address"] = s.settings.String("admin_email")
 		vals[gooOptPrefix+"stock_email_recipient"] = s.settings.String("admin_email")
+		// A store set up in a language with a known home market starts with that market's currency,
+		// country and number format (WooCommerce's locale-info), not US dollars in California.
+		if li, ok := gooLocaleStore[s.siteLocale()]; ok {
+			for k, v := range li.opts {
+				if s.settings.Get(gooOptPrefix+k) == nil {
+					vals[gooOptPrefix+k] = v
+				}
+			}
+		}
 	}
 	if err := s.settings.Set(ctx, vals); err != nil {
 		return err
+	}
+	if vals[gooOptPrefix+"version"] != nil {
+		if li, ok := gooLocaleStore[s.siteLocale()]; ok {
+			s.gooDefaultZone(ctx, li)
+		}
+		// The default product category is named in the site language, as WooCommerce creates it.
+		if s.lang != nil {
+			if name := s.lang.Catalog(s.siteLocale()).T("Uncategorized"); name != "Uncategorized" {
+				_, _ = s.store.Pool.Exec(ctx, `UPDATE terms SET name = $1 WHERE taxonomy = 'product_cat' AND slug = 'uncategorized' AND name = 'Uncategorized'`, name)
+			}
+		}
 	}
 	for name, rec := range map[string]string{gooDailyJob: "daily", gooHourlyJob: "hourly", gooWeeklyJob: "weekly"} {
 		_, _ = s.store.Pool.Exec(ctx, `INSERT INTO jobs(name, run_at, recurrence)
@@ -215,6 +241,36 @@ func (s *Server) gooActivate(c *gin.Context) error {
 	}
 	s.configureCache() // the store pages join the cache exclusions; rebuilding also empties the cache
 	return nil
+}
+
+// gooLocaleInfo is a site language's home market: store options and the shipping zone a new store gets.
+type gooLocaleInfo struct {
+	opts        map[string]any
+	zone        string // the zone named after the country
+	country     string
+	methodTitle string
+}
+
+// gooLocaleStore are the markets a first activation sets up for the site language (WooCommerce
+// i18n/locale-info.php).
+var gooLocaleStore = map[string]gooLocaleInfo{
+	"tr_TR": {opts: map[string]any{"currency": "TRY", "default_country": "TR", "currency_pos": "left",
+		"price_thousand_sep": ".", "price_decimal_sep": ","}, zone: "Türkiye", country: "TR", methodTitle: "Kargo"},
+}
+
+// gooDefaultZone gives a new store a shipping zone for its country with a free flat rate, so the first
+// order does not fail with "no shipping method" before the owner set up shipping (the rate is edited in
+// Settings › Shipping). Nothing is added when the store already has a zone.
+func (s *Server) gooDefaultZone(ctx context.Context, li gooLocaleInfo) {
+	zones, err := s.gooZones(ctx, false)
+	if err != nil || len(zones) > 0 {
+		return
+	}
+	z := &gooZone{Name: li.zone, Position: 0, Locations: []gooZoneLocation{{Code: li.country, Type: "country"}}}
+	if s.gooSaveZone(ctx, z) != nil {
+		return
+	}
+	_, _ = s.gooAddMethod(ctx, z.ID, "flat_rate", map[string]any{"title": li.methodTitle, "cost": "0"})
 }
 
 // gooDeactivate switches the plugin off; data and settings stay.
@@ -633,7 +689,12 @@ func (s *Server) gooScheduledSales(ctx context.Context) {
 			p.SalePrice, p.SaleFrom, p.SaleTo = nil, nil, nil // an ended sale is cleared, like WooCommerce
 		}
 		p.Price = p.activePrice(time.Now())
-		_ = s.gooWriteProductData(ctx, p)
+		// Only the sale columns: writing the whole row back would put the stock read above over sales
+		// made since (an order between the read and the write would be sold again).
+		if _, err := s.store.Pool.Exec(ctx, `UPDATE goo_products SET sale_price = $2, sale_from = $3, sale_to = $4, price = $5,
+			updated_at = now() WHERE post_id = $1`, p.ID, p.SalePrice, p.SaleFrom, p.SaleTo, p.Price); err != nil {
+			continue
+		}
 		if p.Type == gooTypeVariation {
 			if parent := s.gooParent(ctx, p); parent != nil {
 				_ = s.gooSyncVariable(ctx, parent)

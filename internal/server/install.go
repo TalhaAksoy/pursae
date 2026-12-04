@@ -18,6 +18,7 @@ import (
 	"wpgo/internal/auth"
 	"wpgo/internal/settings"
 	"wpgo/internal/store"
+	"wpgo/internal/wp"
 )
 
 //go:embed defaults/privacy-policy.html
@@ -171,7 +172,7 @@ func (s *Server) installSubmit(c *gin.Context) {
 // install is wp_install() + wp_install_defaults(): settings, the admin user,
 // "Hello world!", its first comment, the Sample Page, the Privacy Policy draft and
 // the default sidebar widgets.
-func (s *Server) install(ctx context.Context, v installView) error {
+func (s *Server) install(ctx context.Context, v installView) (err error) {
 	hash, err := auth.HashPassword(v.Password)
 	if err != nil {
 		return err
@@ -202,6 +203,17 @@ func (s *Server) install(ctx context.Context, v installView) error {
 	if err != nil {
 		return err
 	}
+	// The site counts as installed only once siteurl is stored (the last step). A step that fails before
+	// that takes the administrator and the default content made so far with it, so the install screen
+	// can simply be submitted again instead of failing on the username that now exists.
+	defer func() {
+		if err != nil {
+			cctx := context.WithoutCancel(ctx)
+			if derr := s.store.DeleteUser(cctx, userID, 0); derr != nil {
+				slog.Error("install: could not undo the half-finished install", "err", derr)
+			}
+		}
+	}()
 	// The owner's own choice on the install screen (an unticked box by default): on records the time of
 	// consent, off counts as asked so no opt-in notice follows (hub_contacts.go).
 	if err := s.setUpdateEmails(ctx, &store.User{ID: userID}, v.UpdateEmails); err != nil {
@@ -212,11 +224,25 @@ func (s *Server) install(ctx context.Context, v installView) error {
 	now := time.Now()
 	pool := s.store.Pool
 	var privacyID int64
+	// wp_install_defaults() writes the default content in the language picked on the install screen.
+	tr := func(msgid string) string { return msgid }
+	if s.lang != nil && v.Language != "" && v.Language != "en_US" && validLanguage(v.Language) && s.lang.IsInstalled(v.Language) {
+		tr = s.lang.Catalog(v.Language).T
+	}
+	p := func(text string) string { return "<!-- wp:paragraph -->\n<p>" + text + "</p>\n<!-- /wp:paragraph -->" }
+	quote := func(text string) string {
+		return "<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n" + p(text) + "\n</blockquote>\n<!-- /wp:quote -->"
+	}
+	helloTitle, sampleTitle := tr("Hello world!"), tr("Sample Page")
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var postID, pageID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO posts(type, author_id, slug, title, content, status, published_at, comment_count)
-			VALUES ('post', $1, 'hello-world', 'Hello world!', $2, 'publish', $3, 1) RETURNING id`,
-			userID, "<!-- wp:paragraph -->\n<p>Welcome to Pursae. This is your first post. Edit or delete it, then start writing!</p>\n<!-- /wp:paragraph -->", now).Scan(&postID); err != nil {
+			VALUES ('post', $1, $2, $3, $4, 'publish', $5, 1) RETURNING id`,
+			userID, installSlug(helloTitle, "hello-world"), helloTitle,
+			p(tr("Welcome to Pursae. This is your first post. Edit or delete it, then start writing!")), now).Scan(&postID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE terms SET name = $1 WHERE taxonomy = 'category' AND slug = 'uncategorized'`, tr("Uncategorized")); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO post_terms(post_id, term_id) SELECT $1, id FROM terms WHERE taxonomy='category' AND slug='uncategorized'`, postID); err != nil {
@@ -226,24 +252,26 @@ func (s *Server) install(ctx context.Context, v installView) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO comments(post_id, author_name, author_email, author_url, content, status, created_at)
-			VALUES ($1, 'A Pursae Commenter', 'wapuu@wordpress.example', 'https://wordpress.org/', $2, 'approved', $3)`,
-			postID, "Hi, this is a comment.\nTo get started with moderating, editing, and deleting comments, please visit the Comments screen in the dashboard.\nCommenters who have an account can pick their avatar from the Media Library on their profile.", now); err != nil {
+			VALUES ($1, $2, 'wapuu@wordpress.example', 'https://wordpress.org/', $3, 'approved', $4)`,
+			postID, tr("A Pursae Commenter"), tr("Hi, this is a comment.")+"\n"+
+				tr("To get started with moderating, editing, and deleting comments, please visit the Comments screen in the dashboard.")+"\n"+
+				tr("Commenters who have an account can pick their avatar from the Media Library on their profile."), now); err != nil {
 			return err
 		}
 
-		samplePage := "<!-- wp:paragraph -->\n<p>This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:</p>\n<!-- /wp:paragraph -->\n\n" +
-			"<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n" +
-			"<!-- wp:paragraph -->\n<p>...or something like this:</p>\n<!-- /wp:paragraph -->\n\n" +
-			"<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">\n<!-- wp:paragraph -->\n<p>The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.</p>\n<!-- /wp:paragraph -->\n</blockquote>\n<!-- /wp:quote -->\n\n" +
-			"<!-- wp:paragraph -->\n<p>As a new Pursae user, you should go to <a href=\"" + site + "/wp-admin/\">your dashboard</a> to delete this page and create new pages for your content. Have fun!</p>\n<!-- /wp:paragraph -->"
+		samplePage := p(tr("This is an example page. It's different from a blog post because it will stay in one place and will show up in your site navigation (in most themes). Most people start with an About page that introduces them to potential site visitors. It might say something like this:")) + "\n\n" +
+			quote(tr("Hi there! I'm a bike messenger by day, aspiring actor by night, and this is my website. I live in Los Angeles, have a great dog named Jack, and I like pi&#241;a coladas. (And gettin' caught in the rain.)")) + "\n\n" +
+			p(tr("...or something like this:")) + "\n\n" +
+			quote(tr("The XYZ Doohickey Company was founded in 1971, and has been providing quality doohickeys to the public ever since. Located in Gotham City, XYZ employs over 2,000 people and does all kinds of awesome things for the Gotham community.")) + "\n\n" +
+			p(strings.Replace(tr("As a new Pursae user, you should go to <a href=\"%s\">your dashboard</a> to delete this page and create new pages for your content. Have fun!"), "%s", site+"/wp-admin/", 1))
 		if err := tx.QueryRow(ctx, `INSERT INTO posts(type, author_id, slug, title, content, status, published_at, comment_status, ping_status)
-			VALUES ('page', $1, 'sample-page', 'Sample Page', $2, 'publish', $3, 'closed', 'open') RETURNING id`,
-			userID, samplePage, now).Scan(&pageID); err != nil {
+			VALUES ('page', $1, $2, $3, $4, 'publish', $5, 'closed', 'open') RETURNING id`,
+			userID, installSlug(sampleTitle, "sample-page"), sampleTitle, samplePage, now).Scan(&pageID); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO posts(type, author_id, slug, title, content, status, comment_status, ping_status)
-			VALUES ('page', $1, 'privacy-policy', 'Privacy Policy', $2, 'draft', 'closed', 'closed') RETURNING id`,
-			userID, strings.ReplaceAll(privacyPolicyContent, "SITE_URL", site)).Scan(&privacyID); err != nil {
+			VALUES ('page', $1, 'privacy-policy', $2, $3, 'draft', 'closed', 'closed') RETURNING id`,
+			userID, tr("Privacy Policy"), strings.ReplaceAll(privacyPolicyContent, "SITE_URL", site)).Scan(&privacyID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO themes(slug, version, status) VALUES ($1, $2, 'active') ON CONFLICT DO NOTHING`, defaultTheme, tt5Version); err != nil {
@@ -274,6 +302,13 @@ func (s *Server) install(ctx context.Context, v installView) error {
 	values["blog_public"] = !v.Discourage
 	values["wp_page_for_privacy_policy"] = privacyID
 	values["fresh_site"] = true
+	// populate_options(): the date and time formats follow the language (Turkish: "j F Y", "H:i").
+	if f := tr("F j, Y"); f != "F j, Y" {
+		values["date_format"] = f
+	}
+	if f := tr("g:i a"); f != "g:i a" {
+		values["time_format"] = f
+	}
 	// A fresh site never had the old builder: without this, the first restart after the owner turns
 	// Pursae Web Builder on would read that as old-builder use and show the upgrade notice (wbUpgrade).
 	values[wbUpgradedOption] = true
@@ -285,10 +320,23 @@ func (s *Server) install(ctx context.Context, v installView) error {
 	return err
 }
 
+// installSlug is the slug of a default post or page: the translated title's, or the English one when
+// the title gives none (a script sanitize_title drops).
+func installSlug(title, english string) string {
+	if slug := wp.SanitizeTitle(title); slug != "" {
+		return slug
+	}
+	return english
+}
+
 func (s *Server) seedWidgets(ctx context.Context) error {
 	area, err := s.store.EnsureWidgetArea(ctx, defaultTheme, "sidebar-1", "Sidebar")
 	if err != nil {
 		return err
+	}
+	// A repeated install (an earlier attempt failed after this step) does not add the defaults twice.
+	if have, err := s.store.WidgetsByArea(ctx, defaultTheme); err == nil && len(have["sidebar-1"]) > 0 {
+		return nil
 	}
 	defaults := []string{
 		`<!-- wp:search /-->`,

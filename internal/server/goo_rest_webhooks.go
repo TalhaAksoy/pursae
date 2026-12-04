@@ -81,7 +81,7 @@ func (t *gooWebhookTask) run() {
 	if !ok && retryable && t.attempt < len(gooWebhookRetryDelays) {
 		d := gooWebhookRetryDelays[t.attempt]
 		t.attempt++
-		time.AfterFunc(d, func() {
+		safeAfterFunc("commerce webhook retry", d, func() {
 			select {
 			case gooWebhookQueue <- t:
 			default:

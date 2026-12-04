@@ -3,6 +3,7 @@ package server
 import (
 	"log/slog"
 	"runtime/debug"
+	"time"
 )
 
 // safeGo runs fn on a new goroutine that cannot take the process down. A panic in a goroutine
@@ -24,4 +25,14 @@ func recoverGoroutine(name string) {
 	if r := recover(); r != nil {
 		slog.Error("background goroutine panicked", "goroutine", name, "panic", r, "stack", string(debug.Stack()))
 	}
+}
+
+// safeAfterFunc is time.AfterFunc whose callback cannot take the process down: the callback runs on
+// its own goroutine like a go statement, so a panic in it is logged under name instead of ending the
+// server (the same rule as safeGo).
+func safeAfterFunc(name string, d time.Duration, fn func()) *time.Timer {
+	return time.AfterFunc(d, func() {
+		defer recoverGoroutine(name)
+		fn()
+	})
 }

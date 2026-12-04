@@ -80,7 +80,15 @@ type gooSubscription struct {
 	SyncDay            int // synchronised renewal day (gooSubsSyncDay), 0 = not synced
 	DateCreated        time.Time
 	DateModified       time.Time
+
+	// storedStatus is the status the row had when this copy was read or last saved; gsubSave only
+	// writes over a row whose status is still that, so a stale copy cannot undo a cancellation.
+	storedStatus string
 }
+
+// errGsubChanged is returned by gsubSave when the subscription's status was changed by someone else
+// since this copy was read.
+var errGsubChanged = errors.New("subscription was changed in the meantime; reload it and try again")
 
 const gsubCols = `id, parent_order_id, customer_id, status, billing_period, billing_interval, items, currency, recurring_total::float8,
 	recurring_tax::float8, start_date, trial_end, next_payment, end_date, last_order_id, billing, shipping, payment_method,
@@ -111,6 +119,7 @@ func gsubScan(row pgx.Row) (*gooSubscription, error) {
 	if sub.Shipping == nil {
 		sub.Shipping = map[string]string{}
 	}
+	sub.storedStatus = sub.Status
 	return sub, nil
 }
 
@@ -244,16 +253,28 @@ func (s *Server) gsubSave(ctx context.Context, sub *gooSubscription) error {
 			sub.Start, sub.TrialEnd, sub.NextPayment, sub.End, sub.LastOrderID, billing, shipping, sub.PaymentMethod, sub.PaymentMethodTitle,
 			meta, sub.SyncDay).Scan(&sub.ID, &sub.DateCreated, &sub.DateModified)
 		if err == nil {
+			sub.storedStatus = sub.Status
 			s.gsubWebhook(ctx, "subscription.created", sub)
 		}
 		return err
 	}
-	_, err := s.store.Pool.Exec(ctx, `UPDATE goo_subscriptions SET customer_id=$2, status=$3, billing_period=$4, billing_interval=$5, items=$6,
+	// A copy read before someone else changed the status (the customer cancelled while the hourly job held
+	// the row) must not write the old status and dates back.
+	tag, err := s.store.Pool.Exec(ctx, `UPDATE goo_subscriptions SET customer_id=$2, status=$3, billing_period=$4, billing_interval=$5, items=$6,
 		currency=$7, recurring_total=$8, recurring_tax=$9, start_date=$10, trial_end=$11, next_payment=$12, end_date=$13, last_order_id=$14,
-		billing=$15, shipping=$16, payment_method=$17, payment_method_title=$18, meta=$19, sync_day=$20, date_modified=now() WHERE id=$1`,
+		billing=$15, shipping=$16, payment_method=$17, payment_method_title=$18, meta=$19, sync_day=$20, date_modified=now()
+		WHERE id=$1 AND ($21 = '' OR status = $21)`,
 		sub.ID, sub.CustomerID, sub.Status, sub.Period, sub.Interval, items, sub.Currency, sub.RecurringTotal, sub.RecurringTax, sub.Start,
-		sub.TrialEnd, sub.NextPayment, sub.End, sub.LastOrderID, billing, shipping, sub.PaymentMethod, sub.PaymentMethodTitle, meta, sub.SyncDay)
+		sub.TrialEnd, sub.NextPayment, sub.End, sub.LastOrderID, billing, shipping, sub.PaymentMethod, sub.PaymentMethodTitle, meta, sub.SyncDay,
+		sub.storedStatus)
+	if err == nil && tag.RowsAffected() == 0 {
+		if _, gerr := s.gsubGet(ctx, sub.ID); gerr == nil {
+			return errGsubChanged
+		}
+		return store.ErrNotFound
+	}
 	if err == nil {
+		sub.storedStatus = sub.Status
 		s.gsubWebhook(ctx, "subscription.updated", sub)
 	}
 	return err
@@ -1073,6 +1094,12 @@ func (s *Server) gsubCreateRenewal(ctx context.Context, sub *gooSubscription, ea
 	sub.LastOrderID = o.ID
 	s.gsubAddNote(ctx, sub, fmt.Sprintf("Renewal order #%d created.", o.ID), false, "")
 	if err := s.gsubSave(ctx, sub); err != nil {
+		if errors.Is(err, errGsubChanged) || errors.Is(err, store.ErrNotFound) {
+			// The subscription was cancelled, suspended or deleted meanwhile: the renewal order is not
+			// charged and not left for the customer to pay.
+			_ = s.gooSetStatus(ctx, o, "cancelled", "Subscription changed before the renewal was recorded.", "")
+			return nil, err
+		}
 		return o, err
 	}
 	s.gooFire(ctx, "order_created", o)
@@ -1167,7 +1194,24 @@ func (s *Server) gsubScheduler(ctx context.Context) {
 				return
 			}
 		}
-		_, _ = s.gsubRunRenewal(ctx, sub)
+		// The batch was read up to gsubBatchSize rows ago: renew only what is still active, due and
+		// without a pending renewal now (the customer may have cancelled or paid in between).
+		fresh, err := s.gsubGet(ctx, sub.ID)
+		if err != nil || fresh.Status != "active" || fresh.NextPayment == nil || fresh.NextPayment.After(time.Now()) ||
+			gxaInt64(fresh.Meta, "_pending_renewal") != 0 {
+			return
+		}
+		if fresh.CustomerID != 0 {
+			if _, err := s.store.UserByID(ctx, fresh.CustomerID); errors.Is(err, store.ErrNotFound) {
+				// The customer account is gone (older data deleted before accounts took their
+				// subscriptions with them): never charge it.
+				_ = s.gsubUpdateStatus(ctx, fresh, "cancelled", "Customer account no longer exists.", "")
+				return
+			} else if err != nil {
+				return
+			}
+		}
+		_, _ = s.gsubRunRenewal(ctx, fresh)
 	})
 	// Unpaid renewals past the grace period put their subscription on hold.
 	grace := s.gooExtInt(gsubKey, "renewal_grace_days")
@@ -1537,6 +1581,10 @@ func (s *Server) gsubRelatedOrdersTable(ctx context.Context, sub *gooSubscriptio
 
 // gsubAdmin is Goocommerce › Subscriptions: the list and the edit screen.
 func (s *Server) gsubAdmin(c *gin.Context) {
+	if !s.gooExtOn(gsubKey) {
+		c.String(404, "The Subscriptions extension is not active.")
+		return
+	}
 	if c.Query("action") == "new" {
 		s.gsubAdminNew(c)
 		return

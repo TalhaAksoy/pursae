@@ -983,6 +983,11 @@ func (s *Server) gooAjax(c *gin.Context, action string) {
 		}
 		s.gooAjaxHTML(c, gooErrorList([]string{"Sorry there was a problem removing this coupon."}))
 	case "update_shipping_method":
+		// WC_AJAX::update_shipping_method checks its nonce (cart.js sends it as security).
+		if !s.checkNonceValue(c, c.PostForm("security"), "update-shipping-method") {
+			s.gooAjaxHTML(c, gooErrorList([]string{"Your session has expired. Please reload the page and try again."}))
+			return
+		}
 		cart := s.gooCartFor(c)
 		cart.ChooseShippings(c.Request.PostForm)
 		s.gooAjaxHTML(c, s.gooCartTotalsHTML(c, cart))

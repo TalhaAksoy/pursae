@@ -321,7 +321,7 @@ func renderLatestPosts(ctx context.Context, b *blocks.Block, _ string) string {
 		if attrBool(b, "displayPostDate", false) {
 			t := p.Date().In(loc)
 			fmt.Fprintf(&items, `<time datetime="%s" class="wp-block-latest-posts__post-date">%s</time>`,
-				t.Format(time.RFC3339), wp.FormatDate(t, rc.s.settings.String("date_format")))
+				t.Format(time.RFC3339), rc.s.siteDate(t, rc.s.settings.String("date_format")))
 		}
 		if attrBool(b, "displayPostContent", false) {
 			// post_password_required(): a protected post shows a notice, never its excerpt or body.
@@ -461,7 +461,7 @@ func renderLatestComments(ctx context.Context, b *blocks.Block, _ string) string
 			html.EscapeString(rc.lb.Permalink(p)+"#comment-"+itoa64(cm.ID)), uc(wp.Texturize(wp.EscText(title))))
 		if showDate {
 			t := cm.CreatedAt.In(loc)
-			fmt.Fprintf(&items, `<time datetime="%s" class="wp-block-latest-comments__comment-date">%s</time>`, t.Format(time.RFC3339), wp.FormatDate(t, rc.s.settings.String("date_format")))
+			fmt.Fprintf(&items, `<time datetime="%s" class="wp-block-latest-comments__comment-date">%s</time>`, t.Format(time.RFC3339), rc.s.siteDate(t, rc.s.settings.String("date_format")))
 		}
 		items.WriteString(`</footer>`)
 		switch display {

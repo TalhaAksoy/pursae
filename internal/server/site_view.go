@@ -628,10 +628,10 @@ func (s *Server) entryMeta(ctx context.Context, p *store.Post, author *store.Use
 		df := s.settings.String("date_format")
 		pub := p.Date().In(loc)
 		mod := p.ModifiedAt.In(loc)
-		timeStr := fmt.Sprintf(`<time class="entry-date published updated" datetime="%s">%s</time>`, pub.Format(time.RFC3339), wp.FormatDate(pub, df))
+		timeStr := fmt.Sprintf(`<time class="entry-date published updated" datetime="%s">%s</time>`, pub.Format(time.RFC3339), s.siteDate(pub, df))
 		if pub.Unix() != mod.Unix() {
 			timeStr = fmt.Sprintf(`<time class="entry-date published" datetime="%s">%s</time><time class="updated" datetime="%s">%s</time>`,
-				pub.Format(time.RFC3339), wp.FormatDate(pub, df), mod.Format(time.RFC3339), wp.FormatDate(mod, df))
+				pub.Format(time.RFC3339), s.siteDate(pub, df), mod.Format(time.RFC3339), s.siteDate(mod, df))
 		}
 		fmt.Fprintf(&sb, `<span class="posted-on"><span class="screen-reader-text">Posted on </span><a href="%s" rel="bookmark">%s</a></span>`,
 			html.EscapeString(lb.Permalink(p)), timeStr)

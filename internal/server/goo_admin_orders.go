@@ -1159,7 +1159,9 @@ func (s *Server) gooOrderEditPost(c *gin.Context, o *gooOrder) (string, string) 
 		if parent != o.ID {
 			return "", "Invalid refund."
 		}
-		_ = s.gooDeleteRefund(ctx, id)
+		if err := s.gooDeleteRefund(ctx, id); err != nil {
+			return "", err.Error()
+		}
 		return "Refund deleted.", ""
 	case do == "grant_access":
 		n := 0

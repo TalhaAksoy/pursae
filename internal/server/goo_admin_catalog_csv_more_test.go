@@ -259,6 +259,7 @@ func TestGooListExports(t *testing.T) {
 	if err := srv.gooSaveCoupon(ctx, cp); err != nil {
 		t.Fatal(err)
 	}
+	gxaOn(t, srv, gsubKey, true) // the Subscriptions screen answers only while its module is on
 	link := func(listURL, action string) string {
 		_, page, _ := get(t, c, listURL)
 		m := regexp.MustCompile(`href="([^"]*action=export_csv[^"]*)"`).FindStringSubmatch(page)

@@ -1031,9 +1031,8 @@ func (s *Server) gooV3ZoneLocations(c *gin.Context, req *restRequest) {
 	restJSON(c, http.StatusOK, s.gooV3LocationsJSON(c.Request.Context(), z))
 }
 
-// gooV3ZoneLocationsPut replaces a zone's locations. WooCommerce clients send a JSON array; the
-// core REST parser only accepts objects, so the array is read from {"locations": [...]}, from a
-// body whose content type is not application/json, or from form fields locations[0][code].
+// gooV3ZoneLocationsPut replaces a zone's locations. WooCommerce clients send a JSON array (req.BodyList);
+// {"locations": [...]}, a raw array under another content type and form fields locations[0][code] work too.
 func (s *Server) gooV3ZoneLocationsPut(c *gin.Context, req *restRequest) {
 	ctx := c.Request.Context()
 	if req.ID() == 0 {
@@ -1046,7 +1045,10 @@ func (s *Server) gooV3ZoneLocationsPut(c *gin.Context, req *restRequest) {
 		return
 	}
 	list := gooList(req.Body["locations"])
-	if list == nil && len(req.Body) == 0 && c.ContentType() != "application/json" {
+	if list == nil && req.BodyList != nil {
+		list = req.BodyList
+	}
+	if list == nil && len(req.Body) == 0 && req.BodyList == nil && c.ContentType() != "application/json" {
 		raw, _ := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 		_ = json.Unmarshal(raw, &list)
 	}

@@ -96,7 +96,10 @@ type restHandler func(c *gin.Context, req *restRequest)
 type restRequest struct {
 	Params map[string]string
 	Body   map[string]any
-	Method string
+	// BodyList is a JSON body that is an array (WP_REST_Request::get_json_params() returns it as a list;
+	// WooCommerce's PUT shipping/zones/{id}/locations takes one). Body stays empty then.
+	BodyList []any
+	Method   string
 }
 
 func (r *restRequest) ID() int64 {
@@ -542,6 +545,13 @@ func restDecodeJSON(c *gin.Context, u *store.User, req *restRequest) bool {
 	if !jsonValuesWithin(body, restJSONMaxValues) {
 		restErr(c, http.StatusRequestEntityTooLarge, "rest_request_too_large", "The request body holds too many values.", map[string]any{"limit_values": restJSONMaxValues})
 		return false
+	}
+	if t := bytes.TrimLeft(body, " \t\r\n"); len(t) > 0 && t[0] == '[' {
+		if err := json.Unmarshal(body, &req.BodyList); err != nil {
+			restErr(c, http.StatusBadRequest, "rest_invalid_json", "Invalid JSON body passed.")
+			return false
+		}
+		return true
 	}
 	if err := json.Unmarshal(body, &req.Body); err != nil {
 		restErr(c, http.StatusBadRequest, "rest_invalid_json", "Invalid JSON body passed.")
