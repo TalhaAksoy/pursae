@@ -373,7 +373,9 @@ func (s *Server) gooWebhookOwnerAllowed(ctx context.Context, h gooWebhookRow) (a
 		return false, gooWebhookOwnerRefused + " (the owner account no longer exists)", true
 	}
 	if err != nil {
-		return false, gooWebhookOwnerRefused + " (the owner account could not be read: " + err.Error() + ")", false
+		// The delivery log shows the fixed text; the database error goes to the server log only.
+		log.Printf("goocommerce: webhook %d (%s): the owner %d could not be read: %v", h.ID, h.Topic, h.UserID, err)
+		return false, gooWebhookOwnerRefused + " (the owner account could not be read)", false
 	}
 	if !appPasswordsAvailable(u) {
 		return false, gooWebhookOwnerRefused + " (the owner is a front-end account)", true
