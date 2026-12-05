@@ -422,16 +422,17 @@ func (s *Server) routes() *gin.Engine {
 	admin.POST("/plugin-keys", s.pluginKeys)
 	admin.GET("/admin", s.pluginAdmin)
 	admin.POST("/admin", s.pluginAdmin)
-	s.acfgoRegisterRoutes(admin)    // ACF-Go screens (acfgo.go)
-	s.registerSEOGoAdmin(admin)     // Pursae SEO screens (seogo_admin.go)
-	s.registerFlipbook(r)           // Pursae Flipbook: assets (the /flipbook/N page is flipbookRoute in NoRoute)
-	s.registerGooike(r, admin)      // Gooike: assets and screens (gooike.go)
-	s.registerPixel(r, admin)       // Pursae Pixel: assets, screens, product feed (pixelgo.go)
-	s.registerAnalytics(r, admin)   // Pursae Analytics: collector and screen (analytics.go)
-	s.registerForum(r, admin)       // Pursae Forum: assets, Google sign-in, admin screen (forum.go)
-	s.registerGoocommerce(r, admin) // Goocommerce: assets and screens (goocommerce.go)
-	s.registerGoCDN(admin)          // GoCDN screens (gocdn.go)
-	s.registerHeadlessGo(admin)     // HeadlessGo screens (headlessgo.go)
+	s.acfgoRegisterRoutes(admin)            // ACF-Go screens (acfgo.go)
+	s.registerSEOGoAdmin(admin)             // Pursae SEO screens (seogo_admin.go)
+	s.registerFlipbook(r)                   // Pursae Flipbook: assets (the /flipbook/N page is flipbookRoute in NoRoute)
+	s.registerGooike(r, admin)              // Gooike: assets and screens (gooike.go)
+	s.registerPixel(r, admin)               // Pursae Pixel: assets, screens, product feed (pixelgo.go)
+	s.registerAnalytics(r, admin)           // Pursae Analytics: collector and screen (analytics.go)
+	s.registerForum(r, admin)               // Pursae Forum: assets, Google sign-in, admin screen (forum.go)
+	s.registerGoocommerce(r, admin)         // Goocommerce: assets and screens (goocommerce.go)
+	s.registerGoCDN(admin)                  // GoCDN screens (gocdn.go)
+	s.registerHeadlessGo(admin)             // HeadlessGo screens (headlessgo.go)
+	admin.GET("/site-editor", s.siteEditor) // site_editor.go
 	admin.GET("/customize", s.customizeScreen)
 	admin.POST("/customize", s.customizeSave)
 	admin.GET("/:screen", s.notYet)
@@ -474,6 +475,19 @@ func (s *Server) static(r *gin.Engine, prefix, dir string, guards ...gin.Handler
 	s.staticRoots = append(s.staticRoots, staticRoot{prefix, dir})
 	h := http.StripPrefix(prefix, http.FileServer(http.FS(sub)))
 	handler := func(c *gin.Context) {
+		// A bundled theme serves its assets/ directory as the theme root; the upstream URLs keep the
+		// assets/ segment (WordPress' block patterns and templates): /assets/… maps to the same files.
+		if strings.HasPrefix(dir, "themes/") && strings.HasPrefix(c.Param("filepath"), "/assets/") {
+			if _, err := fs.Stat(sub, strings.TrimPrefix(c.Param("filepath"), "/")); err != nil {
+				fp := strings.TrimPrefix(c.Param("filepath"), "/assets")
+				for i := range c.Params {
+					if c.Params[i].Key == "filepath" {
+						c.Params[i].Value = fp
+					}
+				}
+				c.Request.URL.Path = prefix + fp
+			}
+		}
 		if strings.HasSuffix(c.Param("filepath"), "/") || strings.HasSuffix(c.Param("filepath"), ".php") {
 			c.Status(http.StatusNotFound)
 			return

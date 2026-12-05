@@ -2,7 +2,7 @@ COMPOSE = docker compose -f docker/compose.yaml
 # Production: the development file plus compose.prod.yaml, settings from docker/.env (see docker/.env.example).
 PROD = docker compose $(if $(wildcard docker/.env),--env-file docker/.env) -f docker/compose.yaml -f docker/compose.prod.yaml
 
-.PHONY: bench dev db test test-pg test-sqlite upgrade-test wp2p-test docker-up docker-down prod-up prod-down prod-logs docker-test build publish-themes builder builder-watch builder-test builder-parity builder-fidelity builder-bump release lint e2e e2e-run smoke
+.PHONY: bench dev db test test-pg test-sqlite upgrade-test wp2p-test docker-up docker-down prod-up prod-down prod-logs docker-test build publish-themes builder builder-watch builder-test builder-parity builder-fidelity builder-bump release lint e2e e2e-run smoke fse-reference
 
 ## dev: run Postgres in Docker and the app locally, reading templates from ./web
 dev: db
@@ -110,6 +110,18 @@ lint:
 ## docker-test: run the whole test suite inside a Go container next to Postgres
 docker-test:
 	$(COMPOSE) --profile test run --rm test
+
+## fse-reference: regenerate, from a WordPress 7.1 tree and Twenty Twenty-Five 1.5 (needs PHP 8), the Site
+## Editor port's WordPress data: theme.json inputs (internal/themejson/data, web/themes/twentytwentyfive/theme-json)
+## and the parity cases (internal/fseref/cases). THEMES (block theme dirs, e.g. twentytwentyfour 1.6 and
+## twentytwentythree 1.7) also regenerates the block-templates-only themes' theme-json/ and patterns.json, and
+## renders the parity cases whose fixture names them ("theme").
+comma := ,
+fse-reference:
+	@test -n "$(WP)" -a -n "$(TT5)" || { echo "usage: make fse-reference WP=<wordpress 7.1 dir> TT5=<twentytwentyfive 1.5 dir> [THEMES=\"<theme dir> ...\"]"; exit 1; }
+	php tools/fse-reference/themejson-data.php "$(WP)" "$(TT5)" .
+	@for t in $(THEMES); do php tools/fse-reference/themejson-data.php "$(WP)" "$$t" . --assets || exit 1; done
+	php tools/fse-reference/reference.php "$(WP)" "$(subst $(eval) ,$(comma),$(strip $(TT5) $(THEMES)))" internal/fseref/cases
 
 ## publish-themes: import library/themes into Pursae Manager (tools/publish-themes.sh). Needs
 ## PURSAE_MANAGER_DIR (a pursae-manager checkout with its environment) or PURSAE_MANAGER (its binary);
