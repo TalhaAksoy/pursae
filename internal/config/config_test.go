@@ -8,15 +8,15 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
-	for _, k := range []string{"PURSAE_ADDR", "DATABASE_URL", "PURSAE_SITE_URL", "PURSAE_UPLOADS_DIR", "PURSAE_DEV_HUB_URL", "PURSAE_SMTP_PORT", "PURSAE_SECRET", "PURSAE_WEB_DIR"} {
+	for _, k := range []string{"PURSAE_ADDR", "PORT", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "PURSAE_SITE_URL", "PURSAE_UPLOADS_DIR", "PURSAE_DEV_HUB_URL", "PURSAE_SMTP_PORT", "PURSAE_SECRET", "PURSAE_WEB_DIR"} {
 		t.Setenv(k, "")
 	}
 	c := Load()
 	if c.Addr != ":8080" || c.UploadsDir != "./data/uploads" || c.SMTPPort != "587" {
 		t.Errorf("defaults changed: %+v", c)
 	}
-	if c.SiteURL != "http://localhost:8080" {
-		t.Errorf("SiteURL = %q", c.SiteURL)
+	if c.SiteURL != "http://localhost:8080" || !c.SiteURLFromRequest {
+		t.Errorf("SiteURL = %q, from request %v (want the local default, taken from the install request)", c.SiteURL, c.SiteURLFromRequest)
 	}
 	if c.Secret != "" || c.WebDir != "" {
 		t.Errorf("Secret and WebDir must stay empty unless set: %+v", c)
@@ -29,8 +29,8 @@ func TestLoadDefaults(t *testing.T) {
 func TestLoadTrimsTrailingSlashes(t *testing.T) {
 	t.Setenv("PURSAE_SITE_URL", "https://example.com///")
 	c := Load()
-	if c.SiteURL != "https://example.com" {
-		t.Errorf("SiteURL = %q", c.SiteURL)
+	if c.SiteURL != "https://example.com" || c.SiteURLFromRequest {
+		t.Errorf("SiteURL = %q, from request %v (a set PURSAE_SITE_URL is the site's address)", c.SiteURL, c.SiteURLFromRequest)
 	}
 }
 
@@ -74,6 +74,7 @@ func TestDatabaseURLSources(t *testing.T) {
 	uploads := dir + "/data/uploads"
 	t.Setenv("PURSAE_UPLOADS_DIR", uploads)
 	t.Setenv("DATABASE_URL", "")
+	t.Setenv("DATABASE_URL_UNPOOLED", "")
 	if c := Load(); c.DatabaseURL != DefaultDatabaseURL || !c.DatabaseURLDefault {
 		t.Fatalf("nothing set: %q default=%v", c.DatabaseURL, c.DatabaseURLDefault)
 	}
@@ -89,5 +90,37 @@ func TestDatabaseURLSources(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://u@h/db")
 	if c := Load(); c.DatabaseURL != "postgres://u@h/db" || c.DatabaseURLDefault {
 		t.Fatalf("from the environment: %q default=%v", c.DatabaseURL, c.DatabaseURLDefault)
+	}
+}
+
+// PURSAE_ADDR wins; without it a platform's PORT; else :8080. A PORT that is not a port is ignored.
+func TestListenAddr(t *testing.T) {
+	for _, tc := range []struct{ addr, port, want string }{
+		{"", "", ":8080"},
+		{"", "10000", ":10000"},
+		{"127.0.0.1:9000", "10000", "127.0.0.1:9000"},
+		{"", "http", ":8080"},
+		{"", "70000", ":8080"},
+		{"", "0", ":8080"},
+	} {
+		t.Setenv("PURSAE_ADDR", tc.addr)
+		t.Setenv("WPGO_ADDR", "")
+		t.Setenv("PORT", tc.port)
+		if got := Load().Addr; got != tc.want {
+			t.Errorf("PURSAE_ADDR=%q PORT=%q: Addr = %q, want %q", tc.addr, tc.port, got, tc.want)
+		}
+	}
+}
+
+// Neon's direct connection (DATABASE_URL_UNPOOLED) wins over its pool in DATABASE_URL.
+func TestDatabaseURLUnpooled(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://u:p@ep-x-pooler.neon.tech/db?sslmode=require")
+	t.Setenv("DATABASE_URL_UNPOOLED", "postgres://u:p@ep-x.neon.tech/db?sslmode=require")
+	if got := Load().DatabaseURL; got != "postgres://u:p@ep-x.neon.tech/db?sslmode=require" {
+		t.Errorf("DatabaseURL = %q, want the unpooled URL", got)
+	}
+	t.Setenv("DATABASE_URL_UNPOOLED", "")
+	if got := Load().DatabaseURL; got != "postgres://u:p@ep-x-pooler.neon.tech/db?sslmode=require" {
+		t.Errorf("DatabaseURL = %q, want DATABASE_URL", got)
 	}
 }
