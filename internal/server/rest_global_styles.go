@@ -45,6 +45,7 @@ func (s *Server) userGlobalStylesPost(ctx context.Context, theme string, create 
 	if err := s.store.InsertPost(ctx, p); err != nil {
 		return nil, err
 	}
+	s.userStyles.Delete(theme) // the post now stands for the theme's user styles
 	return p, nil
 }
 

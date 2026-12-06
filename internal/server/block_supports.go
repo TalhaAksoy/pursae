@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"html"
 	"io/fs"
 	"log"
 	"regexp"
@@ -11,6 +13,7 @@ import (
 
 	"wpgo/internal/blocks"
 	"wpgo/internal/blocksupports"
+	"wpgo/internal/store"
 	"wpgo/internal/themejson"
 )
 
@@ -102,12 +105,7 @@ func (s *Server) themeTreeData(t *Theme) *themeJSONData {
 	}
 	d := &themeJSONData{blocks: base.blocks, blockTheme: base.blockTheme, tree: themejson.FromRaw(base.tree.Raw().Clone(), base.blocks)}
 	if base.blockTheme {
-		var user *themejson.Obj
-		if p, err := s.userGlobalStylesPost(context.Background(), slug, false); err == nil && p != nil {
-			user = userGlobalStylesData(p)
-		} else {
-			user = s.themeModUserStyles(t)
-		}
+		user := s.userStylesFor(t, slug)
 		if user != nil {
 			d.tree.Merge(themejson.New(user, "custom", base.blocks))
 		}
@@ -116,8 +114,38 @@ func (s *Server) themeTreeData(t *Theme) *themeJSONData {
 	return d
 }
 
+// userStylesNone marks, in Server.userStyles, a theme with no wp_global_styles post. Server.userStyles
+// holds each theme's user global styles (a *themejson.Obj, or userStylesNone) so that development mode,
+// which rebuilds the merged theme.json on every call to pick up theme.json edits, does not read the
+// post each time; globalStylesChanged drops it with the merged copy. It lives on the Server, not in a
+// process-wide map, so a closed server (a test, a theme-preview sandbox) is not kept alive by it.
+type userStylesNone struct{}
+
+// userStylesFor is the user's global styles of a block theme: its wp_global_styles post, else the
+// Customizer's color scheme standing in for styles not saved yet.
+func (s *Server) userStylesFor(t *Theme, slug string) *themejson.Obj {
+	key := slug
+	if v, ok := s.userStyles.Load(key); ok {
+		if o, ok := v.(*themejson.Obj); ok {
+			return o
+		}
+		return s.themeModUserStyles(t)
+	}
+	if p, err := s.userGlobalStylesPost(context.Background(), slug, false); err == nil && p != nil {
+		user := userGlobalStylesData(p)
+		if user != nil {
+			s.userStyles.Store(key, user)
+		}
+		return user
+	} else if errors.Is(err, store.ErrNotFound) {
+		s.userStyles.Store(key, userStylesNone{})
+	}
+	return s.themeModUserStyles(t)
+}
+
 // globalStylesChanged drops the cached merged theme.json of a theme (its user styles were saved).
 func (s *Server) globalStylesChanged(slug string) {
+	s.userStyles.Delete(slug)
 	themeJSONCache.Range(func(k, _ any) bool {
 		if ks, _ := k.(string); ks == slug || strings.HasPrefix(ks, slug+"|") {
 			themeJSONCache.Delete(k)
@@ -281,6 +309,24 @@ func (rc *renderCtx) wrapperAttributes(b *blocks.Block, extra ...blocksupports.A
 
 // wrapperAttrs is get_block_wrapper_attributes( array( 'class' => $extra ) ) for a block rendering
 // (the block supports' classes and styles); outside a render, the block's own classes.
+// wrapperAttrsStyle is wrapperAttrs with an inline style the block adds (get_block_wrapper_attributes(
+// array( 'style' => ... ) )): it joins the block supports' own style.
+func wrapperAttrsStyle(ctx context.Context, b *blocks.Block, extra, style string) string {
+	if style == "" {
+		return wrapperAttrs(ctx, b, extra)
+	}
+	if rc := renderFrom(ctx); ctx != nil && rc != nil && rc.s != nil {
+		attrs := []blocksupports.Attr{{Name: "style", Value: style}}
+		if extra != "" {
+			attrs = append([]blocksupports.Attr{{Name: "class", Value: extra}}, attrs...)
+		}
+		if out := rc.wrapperAttributes(b, attrs...); out != "" {
+			return out
+		}
+	}
+	return wrapperClass(b, extra) + ` style="` + html.EscapeString(style) + `"`
+}
+
 func wrapperAttrs(ctx context.Context, b *blocks.Block, extra string) string {
 	if ctx == nil {
 		return wrapperClass(b, extra)

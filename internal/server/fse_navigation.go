@@ -314,6 +314,7 @@ func renderNavigationBlock(ctx context.Context, b *blocks.Block, _ string) strin
 	}
 	menuName := ""
 	var menu []*store.MenuItem
+	menuResolved := false
 	ref := attrInt(b, "ref", 0)
 	useFallback := len(inner) == 0
 	if ref > 0 {
@@ -342,26 +343,30 @@ func renderNavigationBlock(ctx context.Context, b *blocks.Block, _ string) strin
 	if useFallback {
 		// block_core_navigation_get_fallback_blocks(): the most recently published navigation menu
 		// (without creating one on a page view), else the classic menu, else the page list below.
-		cacheDep(ctx, "archive:wp_navigation")
+		cacheDep(ctx, "archive:wp_navigation", "archive:page") // the fallback is a navigation menu, a classic menu (its pages' titles and links) or the page list
 		if p := rc.s.latestNavigation(ctx); p != nil {
 			inner = navInnerFromContent(p.Content)
 		}
 		if len(inner) == 0 {
+			// Resolved once per request (resolvedMenuAt): the view resolved the same locations.
 			if t := rc.s.activeTheme(); t != nil {
 				for _, loc := range t.MenuLocations {
-					if menu, _ = rc.s.store.MenuAt(ctx, loc.Slug); len(menu) > 0 {
+					if menu = rc.s.resolvedMenuAt(ctx, loc.Slug, rc.lb, rc.q); len(menu) > 0 {
 						break
 					}
 				}
 			}
 			if len(menu) == 0 {
-				menu, _ = rc.s.store.MenuAt(ctx, "primary")
+				menu = rc.s.resolvedMenuAt(ctx, "primary", rc.lb, rc.q)
 			}
+			menuResolved = true
 		}
 	}
 	hasSubmenus := false
 	if len(menu) > 0 {
-		menu = rc.s.resolveMenu(ctx, menu, rc.lb, rc.q)
+		if !menuResolved {
+			menu = rc.s.resolveMenu(ctx, menu, rc.lb, rc.q)
+		}
 		for _, it := range menu {
 			if len(it.Children) > 0 {
 				hasSubmenus = true
@@ -1104,6 +1109,7 @@ func renderPageListBlock(ctx context.Context, b *blocks.Block, _ string) string 
 		return ""
 	}
 	nc := navContext(ctx)
+	cacheDep(ctx, "archive:page") // the list follows every published page
 	// Memberships "hide completely": restricted pages are left out for non-members (with their subpages).
 	pages, _, err := rc.s.store.QueryPosts(ctx, store.PostQuery{Types: []string{"page"}, Statuses: []string{"publish"}, OrderBy: "menu_order", Order: "asc", PerPage: -1, NoContent: true, NoTotal: true,
 		ExcludeID: rc.s.gooListingExclude(ctx, "post")})
