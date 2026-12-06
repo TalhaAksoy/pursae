@@ -10,6 +10,8 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-06
+
 ### Security
 
 - **Visitor cookies are `Secure` on an https site.** The pending-comment, language and wishlist cookies now
