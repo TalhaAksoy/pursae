@@ -10,6 +10,8 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
 ### Added
 
 - **Cloudflare Containers (experimental).** [`deploy/cloudflare`](deploy/cloudflare) runs Pursae on Cloudflare
