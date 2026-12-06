@@ -248,9 +248,9 @@ func (s *Server) seogoGraph(sc *seogoCtx, title, desc string) []ldNode {
 			if len(sections) > 0 {
 				art["articleSection"] = sections
 			}
-			if tags, _ := s.store.TermsForPosts(sc.ctx, []int64{p.ID}, "post_tag"); len(tags[p.ID]) > 0 {
+			if tags := s.postTerms(sc.ctx, p.ID, "post_tag"); len(tags) > 0 { // the request memo
 				var kw []string
-				for _, t := range tags[p.ID] {
+				for _, t := range tags {
 					kw = append(kw, t.Name)
 				}
 				art["keywords"] = kw
@@ -450,7 +450,9 @@ func textOf(v any) string {
 
 // seogoBlockSchema reads the FAQ and HowTo blocks of the content (Pursae SEO's, Yoast's and Rank Math's).
 func seogoBlockSchema(content, url, lang string) (questions, howtos []ldNode) {
-	if !strings.Contains(content, "<!-- wp:") {
+	// Only content holding one of these blocks is parsed: every singular page calls this, and parsing the
+	// whole body (attributes JSON included) for a page without them is wasted work.
+	if !strings.Contains(content, "<!-- wp:seogo/") && !strings.Contains(content, "<!-- wp:yoast/") && !strings.Contains(content, "<!-- wp:rank-math/") {
 		return nil, nil
 	}
 	var walk func([]*blocks.Block)

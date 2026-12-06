@@ -422,6 +422,33 @@ func actorLevel(u *store.User) int {
 	return n
 }
 
+// publicSignupRole is the role an account opened by a visitor gets (wp-login registration, Headless
+// sign-up): the site's default_role, unless that role could publish, moderate or manage anything. A
+// default_role of administrator or editor (kept by the settings screen, as WordPress does) must not turn
+// open registration into self-service admin accounts, so such a role falls back to subscriber.
+// Contributor-like roles (level 1, drafts only) stay allowed.
+func (s *Server) publicSignupRole(ctx context.Context) string {
+	role := s.settings.String("default_role")
+	if role == "" || role == "subscriber" {
+		return "subscriber"
+	}
+	caps, ok := s.roleCapabilityMap(ctx, role)
+	if !ok || levelOf(caps) > 1 {
+		return "subscriber"
+	}
+	for _, c := range []string{"publish_posts", "edit_others_posts", "edit_published_posts", "moderate_comments", "upload_files"} {
+		if caps[c] {
+			return "subscriber"
+		}
+	}
+	for c, on := range caps {
+		if on && privilegedCap(c) {
+			return "subscriber"
+		}
+	}
+	return role
+}
+
 func (s *Server) roleCapabilityMap(ctx context.Context, slug string) (map[string]bool, bool) {
 	var raw []byte
 	err := s.store.Pool.QueryRow(ctx, `SELECT capabilities FROM roles WHERE slug = $1`, slug).Scan(&raw)

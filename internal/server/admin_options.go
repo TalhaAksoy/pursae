@@ -268,7 +268,8 @@ func (s *Server) optionsSave(c *gin.Context) {
 			}
 		}
 		if v, ok := values["default_role"].(string); ok && v == "administrator" {
-			// WordPress allows it but warns; keep the choice.
+			// WordPress allows it but warns; keep the choice. Open registration never hands it out
+			// (publicSignupRole falls back to subscriber), so it only applies to accounts an admin adds.
 			values["default_role"] = v
 		}
 	case "media":

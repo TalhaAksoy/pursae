@@ -793,19 +793,13 @@ func (s *Server) gooV3OrdersList(c *gin.Context, req *restRequest) {
 		q.IDs = ids
 	}
 	if offset >= 0 {
-		q.Page, q.PerPage = 1, offset+per
+		// One page from the offset: the skipped orders are not loaded (with their items) to be cut away.
+		q.Offset, q.HasOffset = offset, true
 	}
 	list, total, err := s.gooQueryOrders(ctx, q)
 	if err != nil {
 		restErr(c, http.StatusInternalServerError, "woocommerce_rest_cannot_view", err.Error())
 		return
-	}
-	if offset >= 0 {
-		if offset < len(list) {
-			list = list[offset:]
-		} else {
-			list = nil
-		}
 	}
 	paginate(c, total, per, page)
 	out := make([]any, 0, len(list))
@@ -953,22 +947,38 @@ func (s *Server) gooV3RefundsList(c *gin.Context, req *restRequest) {
 
 func (s *Server) gooV3AllRefunds(c *gin.Context, req *restRequest) {
 	ctx := c.Request.Context()
-	rows, err := s.store.Pool.Query(ctx, `SELECT `+gooOrderCols+` FROM goo_orders WHERE type = 'shop_order_refund' ORDER BY date_created DESC, id DESC`)
+	// One page in SQL (a count, then LIMIT/OFFSET) and its items in one query: the refunds of the whole
+	// store are not loaded with their billing and meta to be sliced in memory.
+	pg, per, offset := gooPage(c)
+	start := (pg - 1) * per
+	if offset >= 0 {
+		start = offset
+	}
+	var total int
+	if err := s.store.Pool.QueryRow(ctx, `SELECT count(*) FROM goo_orders WHERE type = 'shop_order_refund'`).Scan(&total); err != nil {
+		restErr(c, http.StatusInternalServerError, "woocommerce_rest_cannot_view", err.Error())
+		return
+	}
+	rows, err := s.store.Pool.Query(ctx, `SELECT `+gooOrderCols+` FROM goo_orders WHERE type = 'shop_order_refund'
+		ORDER BY date_created DESC, id DESC LIMIT $1 OFFSET $2`, per, start)
 	if err != nil {
 		restErr(c, http.StatusInternalServerError, "woocommerce_rest_cannot_view", err.Error())
 		return
 	}
 	var list []*gooOrder
+	var ids []int64
 	for rows.Next() {
 		if r, err := gooScanOrder(rows); err == nil {
 			list = append(list, r)
+			ids = append(ids, r.ID)
 		}
 	}
 	rows.Close()
-	page := gooPaginateSlice(c, list)
-	out := make([]any, 0, len(page))
-	for _, r := range page {
-		r.Items, _ = s.gooOrderItems(ctx, r.ID)
+	paginate(c, total, per, pg)
+	items, _ := s.gooOrderItemsOf(ctx, ids)
+	out := make([]any, 0, len(list))
+	for _, r := range list {
+		r.Items = items[r.ID]
 		out = append(out, s.gooV3RefundJSON(ctx, r))
 	}
 	restJSON(c, http.StatusOK, out)

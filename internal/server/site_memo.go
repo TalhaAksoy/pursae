@@ -23,6 +23,7 @@ type viewMemo struct {
 	categorized *bool
 	ancestors   map[int64][]*store.Post // parent id → that parent's chain, root first (no content); nil: not found
 	catPaths    map[int64]string        // parent term id → "grandparent/parent/" slug prefix of its children's paths
+	taxRates    map[string][]gooTaxRate // Pursae Commerce: tax class → its rates (gooTaxRates), for the loop's prices
 
 	// Pursae Cache dependencies found while building the page (cacheTags, wpgocache.go): widgets is
 	// set when the page shows something only the blunt "widgets" tag tracks (a widget area, a list

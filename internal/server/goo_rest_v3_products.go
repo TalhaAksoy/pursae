@@ -972,21 +972,14 @@ func (s *Server) gooV3ProductsList(c *gin.Context, req *restRequest) {
 	}
 	q.Order = c.DefaultQuery("order", "desc")
 	if offset >= 0 {
-		// An explicit offset: fetch from the start and slice.
-		q.Page, q.PerPage = 1, offset+per
+		// One page from the offset: the skipped products are not loaded to be cut away.
+		q.Offset, q.HasOffset = offset, true
 	}
 	q.Exclude = append(q.Exclude, s.gooListingExclude(withPluginUser(ctx, gooV3Actor(c)), "product")...) // Memberships "hide completely"
 	list, total, err := s.gooQueryProducts(ctx, q)
 	if err != nil {
 		restErr(c, http.StatusInternalServerError, "woocommerce_rest_cannot_view", err.Error())
 		return
-	}
-	if offset >= 0 {
-		if offset < len(list) {
-			list = list[offset:]
-		} else {
-			list = nil
-		}
 	}
 	paginate(c, total, per, page)
 	out := make([]any, 0, len(list))

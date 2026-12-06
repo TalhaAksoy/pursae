@@ -65,6 +65,10 @@ var oembedProviders = []oembedProvider{
 // maxwidth is a key) cannot grow memory without limit: the least recently used entry goes first.
 var oembedCache = newTTLCache[map[string]any](1000)
 
+// oembedHTTP fetches provider responses. The provider list is fixed, but a provider may redirect: the
+// dial refuses private addresses on every hop and an environment proxy cannot hide the destination.
+var oembedHTTP = publicClient(8*time.Second, nil, "the oEmbed address points at a private network")
+
 // ttlCache is a small mutex-guarded LRU whose entries also expire.
 type ttlCache[V any] struct {
 	mu    sync.Mutex
@@ -148,7 +152,7 @@ func fetchOEmbed(ctx context.Context, target string, maxWidth string) (map[strin
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil)
 	req.Header.Set("User-Agent", "Pursae/"+Version)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := oembedHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}

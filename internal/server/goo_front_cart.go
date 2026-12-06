@@ -762,10 +762,11 @@ func (s *Server) gooShippingCalcAction(c *gin.Context) {
 		s.gooRedirect(c, cartURL)
 		return
 	}
-	country := strings.TrimSpace(c.PostForm("calc_shipping_country"))
-	state := strings.TrimSpace(c.PostForm("calc_shipping_state"))
-	postcode := strings.ToUpper(strings.TrimSpace(c.PostForm("calc_shipping_postcode")))
-	city := strings.TrimSpace(c.PostForm("calc_shipping_city"))
+	// Cut like the checkout fields (gooClip): the values are written into the session's addresses.
+	country := gooClip(strings.TrimSpace(c.PostForm("calc_shipping_country")), 10)
+	state := gooClip(strings.TrimSpace(c.PostForm("calc_shipping_state")), gooFieldMax)
+	postcode := gooClip(strings.ToUpper(strings.TrimSpace(c.PostForm("calc_shipping_postcode"))), 32)
+	city := gooClip(strings.TrimSpace(c.PostForm("calc_shipping_city")), gooFieldMax)
 	if country == "" || country == "default" {
 		s.gooAddNotice(c, "error", "Please enter a valid country / region.")
 		s.gooRedirect(c, cartURL)

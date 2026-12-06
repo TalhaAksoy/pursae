@@ -237,6 +237,7 @@ func seogoDefaults() *seogoOptions {
 type seogoRuntime struct {
 	mu   sync.Mutex
 	raw  string
+	rev  uint64 // settings.Revision when raw was last compared: equal means no setting changed since
 	opts *seogoOptions
 }
 
@@ -252,11 +253,18 @@ func (s *Server) seogoRT() *seogoRuntime {
 
 // seogoOpts returns the options merged over the defaults; callers must not modify the result.
 func (s *Server) seogoOpts() *seogoOptions {
-	raw, _ := json.Marshal(s.settings.Get(seogoOptionsKey))
+	// Many front-end helpers call this per page: while no setting changed (Revision, read before the
+	// value) the parsed options are returned without copying and re-encoding the stored object.
+	rev := s.settings.Revision()
 	rt := s.seogoRT()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if rt.opts != nil && rt.rev == rev {
+		return rt.opts
+	}
+	raw, _ := json.Marshal(s.settings.Get(seogoOptionsKey))
 	if rt.opts != nil && rt.raw == string(raw) {
+		rt.rev = rev
 		return rt.opts
 	}
 	o := seogoDefaults()
@@ -290,7 +298,7 @@ func (s *Server) seogoOpts() *seogoOptions {
 	if o.SitemapPerPage <= 0 || o.SitemapPerPage > 50000 {
 		o.SitemapPerPage = 1000
 	}
-	rt.raw, rt.opts = string(raw), o
+	rt.raw, rt.rev, rt.opts = string(raw), rev, o
 	return o
 }
 

@@ -1171,10 +1171,17 @@ func (s *Store) PublishDuePosts(ctx context.Context) (int64, error) {
 	return int64(len(ids)), err
 }
 
+// PublishDueBatch caps how many scheduled posts PublishDuePostIDs publishes in one call.
+const PublishDueBatch = 50
+
 // PublishDuePostIDs is PublishDuePosts returning the ids of the posts it published, so the caller can
 // run the save/transition side effects (webhooks, plugins, SEO) for each of them.
 func (s *Store) PublishDuePostIDs(ctx context.Context) ([]int64, error) {
-	rows, err := s.Pool.Query(ctx, `UPDATE posts SET status = 'publish' WHERE status = 'future' AND published_at <= now() RETURNING id`)
+	// At most PublishDueBatch posts per call, oldest first: a backlog (an import, a clock jump) is
+	// published over the next scheduler passes instead of one pass holding every post's save hooks.
+	rows, err := s.Pool.Query(ctx, `UPDATE posts SET status = 'publish' WHERE id IN (
+		SELECT id FROM posts WHERE status = 'future' AND published_at <= now() ORDER BY published_at, id LIMIT $1)
+		AND status = 'future' RETURNING id`, PublishDueBatch)
 	if err != nil {
 		return nil, err
 	}

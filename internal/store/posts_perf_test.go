@@ -381,3 +381,42 @@ func TestQueryPostsNoTotalAndLeanLookups(t *testing.T) {
 		t.Errorf("GetPostNoContent of a missing post: %v", err)
 	}
 }
+
+// TestPublishDuePostsBatch: a backlog of due posts is published PublishDueBatch at a time, oldest first,
+// so one scheduler pass does not hold every post's save hooks.
+func TestPublishDuePostsBatch(t *testing.T) {
+	s, _, u1, _ := wbTestStore(t)
+	ctx := context.Background()
+	total := PublishDueBatch + 3
+	var ids []int64
+	for i := 0; i < total; i++ {
+		p := &Post{Type: "post", AuthorID: u1, Title: "Backlog", Status: "draft"}
+		if err := s.InsertPost(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	// Due posts, the first inserted the oldest.
+	for i, id := range ids {
+		if _, err := s.Pool.Exec(ctx, `UPDATE posts SET status = 'future', published_at = now() - make_interval(mins => $2) WHERE id = $1`, id, total-i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.PublishDuePostIDs(ctx)
+	if err != nil || len(got) != PublishDueBatch {
+		t.Fatalf("first call published %d, %v; want %d", len(got), err, PublishDueBatch)
+	}
+	var futureLeft int
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM posts WHERE status = 'future'`).Scan(&futureLeft)
+	if futureLeft != 3 {
+		t.Errorf("left scheduled after the first call: %d, want 3", futureLeft)
+	}
+	var newestStillFuture string
+	_ = s.Pool.QueryRow(ctx, `SELECT status FROM posts WHERE id = $1`, ids[total-1]).Scan(&newestStillFuture)
+	if newestStillFuture != "future" {
+		t.Errorf("newest due post status %q after the first call, want future (oldest go first)", newestStillFuture)
+	}
+	if got, err := s.PublishDuePostIDs(ctx); err != nil || len(got) != 3 {
+		t.Errorf("second call published %d, %v; want 3", len(got), err)
+	}
+}

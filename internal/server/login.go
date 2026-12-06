@@ -249,10 +249,15 @@ func (s *Server) login(c *gin.Context) {
 	c.Redirect(http.StatusFound, target)
 }
 
+// cookieSecure reports whether a cookie set on this request should carry Secure. An https site always
+// marks its cookies Secure, also when the TLS proxy in front of it is not among the trusted proxies (then
+// the request itself looks like plain http and the cookie would travel in clear).
+func (s *Server) cookieSecure(r *http.Request) bool {
+	return s.requestHTTPS(r) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(s.settings.String("home"))), "https://")
+}
+
 func (s *Server) setLoginCookie(c *gin.Context, token string, persistent bool, maxAge int) {
-	// An https site always marks the session Secure, also when the TLS proxy in front of it is not among
-	// the trusted proxies (then the request itself looks like plain http and the cookie would travel in clear).
-	secure := s.requestHTTPS(c.Request) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(s.settings.String("home"))), "https://")
+	secure := s.cookieSecure(c.Request)
 	cookie := &http.Cookie{
 		Name:     auth.CookieName,
 		Value:    token,

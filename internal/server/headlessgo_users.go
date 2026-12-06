@@ -302,10 +302,7 @@ func (s *Server) hgRegister(c *gin.Context, st hgSettings) {
 	case et:
 		add("email", "This email address is already registered")
 	}
-	role := s.settings.String("default_role")
-	if role == "" {
-		role = "subscriber"
-	}
+	role := s.publicSignupRole(c.Request.Context())
 	if len(pass) < 8 || len(pass) > 200 {
 		add("password", "The password must be 8 to 200 characters")
 	} else if msg := s.adminsecPasswordProblem([]string{role}, login, email, pass); msg != "" { // Pursae Security password policy

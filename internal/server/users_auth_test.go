@@ -179,6 +179,22 @@ func TestUserRegistrationAndEmailConfirmations(t *testing.T) {
 	if userMail.To[0] != "newbie@example.test" || !strings.Contains(userMail.Body, "To set your password, visit the following address:") {
 		t.Errorf("user notification: %+v", userMail)
 	}
+	// A default_role that could publish or manage (administrator, editor, author) never reaches an
+	// account opened by a visitor: it falls back to subscriber (publicSignupRole).
+	for _, dr := range []string{"administrator", "editor", "author"} {
+		if err := srv.settings.Set(context.Background(), map[string]any{"default_role": dr}); err != nil {
+			t.Fatal(err)
+		}
+		login := "rogue" + dr
+		if code, _, _ := post(t, anon, base+"/wp-login?action=register", url.Values{"user_login": {login}, "user_email": {login + "@example.test"}}); code != http.StatusFound {
+			t.Fatalf("register with default_role %s: %d", dr, code)
+		}
+		role = ""
+		_ = getPool(t).QueryRow(context.Background(), `SELECT r.slug FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE u.login = $1`, login).Scan(&role)
+		if role != "subscriber" {
+			t.Errorf("open registration with default_role %s gave role %q, want subscriber", dr, role)
+		}
+	}
 	// The set-password link from the notification works.
 	rp := firstURL(t, userMail.Body, "action=rp")
 	if code, body, _ := get(t, anon, rp); code != http.StatusOK || !strings.Contains(body, `id="resetpassform"`) {

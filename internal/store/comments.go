@@ -192,6 +192,11 @@ func (s *Store) InsertComment(ctx context.Context, c *Comment) error {
 	if err != nil {
 		return err
 	}
+	if c.Status != "approved" {
+		// comment_count counts approved comments only: a held or spam comment leaves it as it is, so a
+		// spam flood does not rewrite the post row on every submission.
+		return nil
+	}
 	return s.RecountComments(ctx, c.PostID)
 }
 

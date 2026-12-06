@@ -36,6 +36,8 @@ type gooProductQuery struct {
 	Order       string
 	Page        int
 	PerPage     int // -1 = all
+	Offset      int // with HasOffset: an explicit row offset (REST ?offset=) in place of Page
+	HasOffset   bool
 }
 
 // gooQueryProducts runs a catalog query and returns the products in order with the total count.
@@ -172,7 +174,11 @@ func (s *Server) gooQueryProducts(ctx context.Context, q gooProductQuery) ([]*go
 	sql := `SELECT po.id FROM ` + from + ` WHERE ` + where + ` ORDER BY ` + order
 	if q.PerPage > 0 {
 		// Bounded here for every caller (admin ?paged= is not capped upstream), so the OFFSET cannot overflow.
-		sql += fmt.Sprintf(" LIMIT %d OFFSET %d", q.PerPage, (min(max(q.Page, 1), store.MaxPage)-1)*q.PerPage)
+		off := (min(max(q.Page, 1), store.MaxPage) - 1) * q.PerPage
+		if q.HasOffset {
+			off = max(q.Offset, 0)
+		}
+		sql += fmt.Sprintf(" LIMIT %d OFFSET %d", q.PerPage, off)
 	}
 	rows, err := s.store.Pool.Query(ctx, sql, args...)
 	if err != nil {

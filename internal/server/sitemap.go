@@ -155,6 +155,10 @@ func (s *Server) sitemapPages(ctx context.Context, provider, subtype string) int
 
 // sitemapURLs is get_url_list() of one provider subtype and page.
 func (s *Server) sitemapURLs(ctx context.Context, provider, subtype string, page int) []sitemapEntry {
+	// The request memo, before the link builder (its ancestor, category and author lookups read it): a
+	// page of up to 2000 permalinks otherwise asks for each child page's ancestors and each post's
+	// category one post at a time.
+	ctx = withViewMemo(ctx)
 	lb := s.links(ctx)
 	offset := (page - 1) * sitemapMaxURLs
 	var out []sitemapEntry
@@ -187,6 +191,10 @@ func (s *Server) sitemapURLs(ctx context.Context, provider, subtype string, page
 		// Memberships "hide completely": restricted entries are not listed for the (anonymous) public.
 		posts, _, _ := s.store.QueryPosts(ctx, store.PostQuery{IDs: ids, Types: []string{subtype}, Statuses: []string{"publish"}, PerPage: -1, OrderBy: "id", Order: "asc", NoContent: true, NoTotal: true,
 			ExcludeID: s.gooPublicExclude(ctx, []string{subtype})})
+		s.prefetchAncestors(ctx, posts) // hierarchical types: every ancestor in one query per level
+		if st := s.settings.String("permalink_structure"); strings.Contains(st, "%category%") || strings.Contains(st, "%author%") {
+			s.prefetchPosts(ctx, posts) // the structure's categories and authors in one query each
+		}
 		for _, p := range posts {
 			if p.Password != "" {
 				continue

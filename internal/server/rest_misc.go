@@ -831,14 +831,11 @@ func (api *restAPI) getUser(c *gin.Context, r *restRequest) {
 	}
 	if !self && !(cur != nil && cur.Can("list_users", nil)) {
 		// Only users with published content are public.
-		n, _ := api.s.store.UserPostCounts(c, []int64{u.ID})
-		if n[u.ID] == 0 {
-			var pages int
-			_ = api.s.store.Pool.QueryRow(c, `SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'publish' AND type IN ('post','page')`, u.ID).Scan(&pages)
-			if pages == 0 {
-				userForbidden(c, "rest_user_cannot_view", "Sorry, you are not allowed to list users.")
-				return
-			}
+		var public bool
+		_ = api.s.store.Pool.QueryRow(c, `SELECT EXISTS (SELECT 1 FROM posts WHERE author_id = $1 AND status = 'publish' AND type IN ('post','page'))`, u.ID).Scan(&public)
+		if !public {
+			userForbidden(c, "rest_user_cannot_view", "Sorry, you are not allowed to list users.")
+			return
 		}
 	}
 	restJSON(c, http.StatusOK, api.s.restUser(c, u, ctxName))

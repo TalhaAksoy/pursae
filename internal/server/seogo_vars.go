@@ -147,8 +147,7 @@ func (sc *seogoCtx) typeKey() string {
 
 func (sc *seogoCtx) categories() []*store.Term {
 	if sc.cats == nil && sc.Post != nil && sc.Post.Type == "post" && sc.Post.ID > 0 {
-		m, _ := sc.s.store.TermsForPosts(sc.ctx, []int64{sc.Post.ID}, "category")
-		sc.cats = m[sc.Post.ID]
+		sc.cats = sc.s.postTerms(sc.ctx, sc.Post.ID, "category") // the request memo the page already filled
 		if sc.cats == nil {
 			sc.cats = []*store.Term{}
 		}

@@ -421,9 +421,16 @@ func (s *Server) flipbookContent(ctx context.Context, content string) string {
 
 // gfShortcodeQuotesFix straightens the curled quotes wptexturize left in tag's attributes.
 func gfShortcodeQuotesFix(content, tag string) string {
-	re := regexp.MustCompile(`\[` + regexp.QuoteMeta(tag) + `\s[^\]]*\]`)
-	return re.ReplaceAllStringFunc(content, func(m string) string { return gfQuoteFix.Replace(m) })
+	re, ok := gfShortcodeTagRes.Load(tag)
+	if !ok {
+		re, _ = gfShortcodeTagRes.LoadOrStore(tag, regexp.MustCompile(`\[`+regexp.QuoteMeta(tag)+`\s[^\]]*\]`))
+	}
+	return re.(*regexp.Regexp).ReplaceAllStringFunc(content, func(m string) string { return gfQuoteFix.Replace(m) })
 }
+
+// gfShortcodeTagRes holds gfShortcodeQuotesFix's compiled pattern per shortcode tag (a fixed set of
+// built-in tags, never request input).
+var gfShortcodeTagRes sync.Map
 
 func firstNonEmpty(v ...string) string {
 	for _, s := range v {

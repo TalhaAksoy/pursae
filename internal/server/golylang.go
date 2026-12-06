@@ -992,7 +992,7 @@ func (s *Server) pllCookieScript(c *gin.Context) string {
 
 func (s *Server) pllSetCookie(c *gin.Context, l *pllLanguage) {
 	http.SetCookie(c.Writer, &http.Cookie{Name: pllCookie, Value: l.Slug, Path: "/", MaxAge: 365 * 24 * 3600, SameSite: http.SameSiteLaxMode,
-		Secure: c.Request.TLS != nil})
+		Secure: s.cookieSecure(c.Request)})
 }
 
 func pllFind(langs []*pllLanguage, slug string) *pllLanguage {

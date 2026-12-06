@@ -102,11 +102,34 @@ type gooCheckoutData struct {
 	ShippingMethods map[string]string
 }
 
+// Checkout text field limits (runes). The form body may be megabytes, and these values go into the
+// session on every update_order_review, the order and the customer's meta: an address line or a note
+// is cut, not stored whole. Generous next to WooCommerce's fields (and to real addresses).
+const (
+	gooFieldMax   = 200
+	gooCommentMax = 5000
+)
+
+// gooClip cuts s to at most n runes without converting the whole string.
+func gooClip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	i := 0
+	for k := range s {
+		if i == n {
+			return s[:k]
+		}
+		i++
+	}
+	return s
+}
+
 // gooPostedCheckout reads the checkout form.
 func gooPostedCheckout(form map[string][]string) *gooCheckoutData {
 	get := func(k string) string {
 		if v := form[k]; len(v) > 0 {
-			return strings.TrimSpace(v[0])
+			return gooClip(strings.TrimSpace(v[0]), gooFieldMax)
 		}
 		return ""
 	}
@@ -116,16 +139,21 @@ func gooPostedCheckout(form map[string][]string) *gooCheckoutData {
 			d.Fields[t+"_"+k] = get(t + "_" + k)
 		}
 	}
-	d.Fields["account_username"], d.Fields["account_password"] = get("account_username"), get("account_password")
+	d.Fields["account_username"] = get("account_username")
+	if v := form["account_password"]; len(v) > 0 { // a password is not trimmed or cut silently; the policy rejects one too long
+		d.Fields["account_password"] = gooClip(strings.TrimSpace(v[0]), 1000)
+	}
 	d.ShipToDifferent = get("ship_to_different_address") != ""
 	d.CreateAccount = get("createaccount") != ""
 	d.Terms = get("terms") != ""
 	d.TermsField = get("terms-field") != ""
 	d.PaymentMethod = get("payment_method")
-	d.OrderComments = get("order_comments")
+	if v := form["order_comments"]; len(v) > 0 {
+		d.OrderComments = gooClip(strings.TrimSpace(v[0]), gooCommentMax)
+	}
 	for k, v := range form {
 		if idx, ok := gooPostedShippingIndex(k); ok && len(v) > 0 {
-			d.ShippingMethods[strconv.Itoa(idx)] = v[0]
+			d.ShippingMethods[strconv.Itoa(idx)] = gooClip(v[0], gooFieldMax)
 		}
 	}
 	return d

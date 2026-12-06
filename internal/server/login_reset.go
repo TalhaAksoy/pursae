@@ -184,7 +184,7 @@ func (s *Server) register(c *gin.Context, v loginView) {
 			hash, err := auth.HashPassword(auth.RandomToken(24))
 			var id int64
 			if err == nil {
-				id, err = s.store.CreateUser(c, store.NewUser{Login: login, Email: email, PasswordHash: hash, Role: s.settings.String("default_role")})
+				id, err = s.store.CreateUser(c, store.NewUser{Login: login, Email: email, PasswordHash: hash, Role: s.publicSignupRole(c)})
 			}
 			if err != nil {
 				errs = append(errs, "<strong>Error:</strong> Could not register you&hellip; please contact the site administrator!")

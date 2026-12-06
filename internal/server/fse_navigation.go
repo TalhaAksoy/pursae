@@ -559,6 +559,9 @@ func navResponsiveContainer(rc *renderCtx, a map[string]any, interactive bool, i
 
 var navTagRe = regexp.MustCompile(`(?is)<(li|button|ul)\b[^>]*>`)
 
+// navClassAttrRe reads a tag's class attribute (quoted or bare).
+var navClassAttrRe = regexp.MustCompile(`(?is)\sclass\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))`)
+
 // navAddSubmenuDirectives is block_core_navigation_add_directives_to_submenu(): Interactivity API
 // directives on every submenu item (li.has-child), its toggle button and its submenu list.
 func navAddSubmenuDirectives(s string, openOnHover bool) string {
@@ -569,7 +572,7 @@ func navAddSubmenuDirectives(s string, openOnHover bool) string {
 	var edits []ins
 	tags := navTagRe.FindAllStringSubmatchIndex(s, -1)
 	hasClass := func(tag, cls string) bool {
-		m := regexp.MustCompile(`(?is)\sclass\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))`).FindStringSubmatch(tag)
+		m := navClassAttrRe.FindStringSubmatch(tag)
 		if m == nil {
 			return false
 		}

@@ -235,7 +235,7 @@ func (s *Server) gooWLGuestKey(c *gin.Context, create bool) string {
 	sess.Data.Extra["wishlist_key"] = k
 	sess.touch()
 	http.SetCookie(c.Writer, &http.Cookie{Name: gooWLCookie, Value: k, Path: "/", Expires: time.Now().Add(365 * 24 * time.Hour),
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: c.Request.TLS != nil})
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.cookieSecure(c.Request)})
 	return k
 }
 

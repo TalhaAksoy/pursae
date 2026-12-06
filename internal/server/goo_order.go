@@ -1191,6 +1191,8 @@ type gooOrderQuery struct {
 	Order      string
 	Page       int
 	PerPage    int
+	Offset     int // with HasOffset: an explicit row offset (REST ?offset=) in place of Page
+	HasOffset  bool
 	IDs        []int64
 }
 
@@ -1253,7 +1255,11 @@ func (s *Server) gooQueryOrders(ctx context.Context, q gooOrderQuery) ([]*gooOrd
 	sql := `SELECT ` + gooOrderCols + ` FROM goo_orders WHERE ` + where + ` ORDER BY ` + col + ` ` + dir + `, id ` + dir
 	if q.PerPage > 0 {
 		page := min(max(q.Page, 1), store.MaxPage) // admin callers pass ?paged= unbounded
-		sql += fmt.Sprintf(" LIMIT %d OFFSET %d", q.PerPage, (page-1)*q.PerPage)
+		off := (page - 1) * q.PerPage
+		if q.HasOffset {
+			off = max(q.Offset, 0)
+		}
+		sql += fmt.Sprintf(" LIMIT %d OFFSET %d", q.PerPage, off)
 	}
 	rows, err := s.store.Pool.Query(ctx, sql, args...)
 	if err != nil {

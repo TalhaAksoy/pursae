@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,8 +32,32 @@ type gooLocation struct {
 	Country, State, Postcode, City string
 }
 
-// gooTaxRates are every rate of a class in table order.
+// gooTaxRates are every rate of a class in table order. A page view (the request memo) reads each class
+// once: the shop loop prices every product and variation, each asking for its class's rates. The caller
+// gets its own copy (gooFindRates sorts it).
 func (s *Server) gooTaxRates(ctx context.Context, class string) ([]gooTaxRate, error) {
+	m := viewMemoFrom(ctx)
+	if m != nil {
+		m.mu.Lock()
+		rates, ok := m.taxRates[class]
+		m.mu.Unlock()
+		if ok {
+			return slices.Clone(rates), nil
+		}
+	}
+	rates, err := s.gooTaxRatesQuery(ctx, class)
+	if err == nil && m != nil {
+		m.mu.Lock()
+		if m.taxRates == nil {
+			m.taxRates = map[string][]gooTaxRate{}
+		}
+		m.taxRates[class] = slices.Clone(rates)
+		m.mu.Unlock()
+	}
+	return rates, err
+}
+
+func (s *Server) gooTaxRatesQuery(ctx context.Context, class string) ([]gooTaxRate, error) {
 	q := `SELECT id, country, state, postcodes, cities, rate::float8, name, priority, compound, shipping, position, class FROM goo_tax_rates`
 	args := []any{}
 	if class != "*" {

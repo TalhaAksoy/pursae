@@ -77,7 +77,7 @@ func (s *Server) heartbeatPostLock(c *gin.Context, out gin.H) {
 	if u == nil || id <= 0 {
 		return
 	}
-	p, err := s.store.GetPost(c, id)
+	p, err := s.store.GetPostNoContent(c, id) // the lock lives in meta; the body is not needed
 	if err != nil || !u.Can("edit_post", p) {
 		return
 	}
@@ -93,6 +93,14 @@ func (s *Server) heartbeatPostLock(c *gin.Context, out gin.H) {
 		lockErr["text"] = name + " is currently editing"
 		out["wp-refresh-post-lock"] = gin.H{"lock_error": lockErr}
 		return
+	}
+	// The editor beats every 15 seconds: a lock of ours younger than half its lifetime is kept as it is
+	// rather than rewriting the post row (a large row with a stored search column) on every beat.
+	if v, _ := p.Meta[webbuilder.EditLockMeta].(string); v != "" {
+		if uid, at, ok := wbParseLock(v); ok && uid == u.ID && time.Since(at) >= 0 && time.Since(at) < webbuilder.LockTTLSeconds*time.Second/2 {
+			out["wp-refresh-post-lock"] = gin.H{"new_lock": v}
+			return
+		}
 	}
 	if ok, err := s.wbTakeLock(c, p.ID, u.ID, false); err == nil && ok {
 		out["wp-refresh-post-lock"] = gin.H{"new_lock": s.currentLockValue(c, p.ID)}

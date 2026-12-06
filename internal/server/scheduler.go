@@ -481,6 +481,11 @@ func (s *Server) publishDuePosts(ctx context.Context) {
 		return
 	}
 	slog.Info("scheduler: published scheduled posts", "count", len(ids))
+	// The posts are already 'publish' in the database: their save side effects (hooks, SEO, builder,
+	// cache purge) must run even if the scheduler's context is cancelled now (shutdown), or they would
+	// stay published without them. The batch is capped (store.PublishDueBatch), so this is bounded.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
 	for _, id := range ids {
 		if p, err := s.store.GetPost(ctx, id); err == nil {
 			p.PrevStatus = "future" // transition_post_status for Wasm plugins (plugins_hooks.go)

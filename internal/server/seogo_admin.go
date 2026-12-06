@@ -1353,6 +1353,23 @@ func (s *Server) seogoPostColumns(c *gin.Context, d *postsListData, posts []*sto
 		inbound = s.seogoLinkIndex(c.Request.Context())
 	}
 	home := strings.TrimSuffix(s.links(c).HomeURL("/"), "/")
+	// The list loads its rows without bodies (NoContent); the link counts read them, so the shown
+	// rows' bodies come in one query.
+	var need []int64
+	for i := 0; i < len(d.Rows) && i < len(posts); i++ {
+		if posts[i].Content == "" {
+			need = append(need, posts[i].ID)
+		}
+	}
+	if len(need) > 0 {
+		if full, err := s.store.PostsByIDs(c.Request.Context(), need); err == nil {
+			for i := 0; i < len(d.Rows) && i < len(posts); i++ {
+				if f := full[posts[i].ID]; f != nil && posts[i].Content == "" {
+					posts[i].Content = f.Content
+				}
+			}
+		}
+	}
 	for i := range d.Rows {
 		if i >= len(posts) {
 			break

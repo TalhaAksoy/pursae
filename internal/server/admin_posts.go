@@ -284,6 +284,9 @@ func (s *Server) postsList(c *gin.Context) {
 	}
 	seoFilter := s.seogoListFilter(c, typ, &q)    // Pursae SEO: "No focus keyphrase", "SEO: Needs improvement" …
 	pllFilter := s.golylangListFilter(c, typ, &q) // Pursae Multi Language: "Untranslated", "Outdated translations"
+	// Rows print titles and meta; only the Extended view of posts shows an excerpt (from the body when the
+	// excerpt is empty). The page tree loads every page, so its bodies are never read either.
+	q.NoContent = !(mode == "excerpt" && typ == "post")
 	posts, total, err := s.store.QueryPosts(ctx, q)
 	if err != nil {
 		c.String(http.StatusInternalServerError, err.Error())

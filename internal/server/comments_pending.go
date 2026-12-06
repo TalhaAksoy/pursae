@@ -60,7 +60,7 @@ func (s *Server) rememberPendingComment(c *gin.Context, id int64, maxAge int) {
 	for _, v := range ids {
 		parts = append(parts, strconv.FormatInt(v, 10)+"."+s.pendingCommentMAC(v))
 	}
-	ck := &http.Cookie{Name: pendingCommentsCookie, Value: strings.Join(parts, "-"), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode}
+	ck := &http.Cookie{Name: pendingCommentsCookie, Value: strings.Join(parts, "-"), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.cookieSecure(c.Request)} //nolint:gosec // G124: Secure is set on https sites (cookieSecure)
 	if maxAge > 0 {
 		ck.MaxAge = maxAge
 	}

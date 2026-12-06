@@ -10,6 +10,39 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+### Security
+
+- **Visitor cookies are `Secure` on an https site.** The pending-comment, language and wishlist cookies now
+  follow the session cookie's rule (`cookieSecure`): `Secure` when the request is https or the site's `home`
+  is `https://`, also behind a TLS proxy that is not among the trusted proxies.
+- **Open registration never hands out a privileged role.** wp-login registration and the Headless sign-up
+  give the site's default role only when it cannot publish, moderate or manage anything (subscriber, or a
+  contributor-like role); a default role of administrator, editor or author falls back to subscriber.
+  Accounts an administrator adds still get the chosen default role.
+- **oEmbed lookups refuse private addresses on redirects.** The editor's oEmbed proxy uses the same
+  public-only HTTP client as the other outbound requests, so a provider redirect cannot reach the internal
+  network and an environment proxy cannot hide the destination.
+
+### Fixed
+
+- **Scheduled posts always get their save side effects.** Publishing due posts runs their hooks, SEO,
+  builder and cache work even if the scheduler stops mid-pass (shutdown); before, such posts could stay
+  published without them. A backlog is published 50 posts per pass, oldest first.
+- **Checkout and shipping calculator fields are length-limited.** Address fields keep 200 characters and
+  the order note 5000, so a huge form value is not copied into the session, the order and the customer's
+  meta.
+
+### Changed
+
+- **Faster pages and admin, with the same output.** The sitemap loads page ancestors and the structure's
+  categories in batches; Pursae SEO reads a page's categories and tags from the request memo and parses
+  the body only when it holds FAQ/HowTo blocks, and its options are no longer re-encoded on every read;
+  the Posts and Pages lists no longer load post bodies; the editor heartbeat keeps a fresh lock instead of
+  rewriting the post row every 15 seconds; a held or spam comment no longer recounts the post's comments;
+  shop prices read each tax class's rates once per page; WooCommerce REST `offset` reads one page in SQL
+  (orders, products, all refunds) instead of loading the skipped rows; permalink, pagination and
+  navigation patterns are compiled once.
+
 ## [0.6.8] - 2026-12-06
 
 ### Added

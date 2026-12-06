@@ -5,9 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 
 	"wpgo/internal/store"
 )
@@ -57,5 +60,34 @@ func TestPendingCommentPreviewNeedsSignedCookie(t *testing.T) {
 	}
 	if strings.Contains(page, "Victim secret pending text") {
 		t.Error("author sees someone else's pending comment")
+	}
+}
+
+// On an https site every visitor cookie carries Secure, also when the request reaches the server as plain
+// http from a TLS proxy that is not trusted (cookieSecure, as setLoginCookie): the pending-comment cookie,
+// the language cookie and the wishlist cookie used to look only at the request's own TLS.
+func TestVisitorCookiesSecureOnHTTPSSite(t *testing.T) {
+	_, _, srv := testServerBuilderOff(t)
+	ctx := context.Background()
+	plain := httptest.NewRequest("GET", "http://example.test/", nil)
+	if err := srv.settings.Set(ctx, map[string]any{"home": "http://example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if srv.cookieSecure(plain) {
+		t.Error("http site: cookieSecure = true on a plain request")
+	}
+	if err := srv.settings.Set(ctx, map[string]any{"home": "https://example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.cookieSecure(plain) {
+		t.Error("https site: cookieSecure = false on a plain request from an untrusted proxy")
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = plain
+	srv.rememberPendingComment(c, 42, 3600)
+	got := w.Header().Get("Set-Cookie")
+	if !strings.Contains(got, pendingCommentsCookie+"=") || !strings.Contains(got, "Secure") {
+		t.Errorf("pending comment cookie on an https site: %q", got)
 	}
 }

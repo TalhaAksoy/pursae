@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"wpgo/internal/store"
@@ -500,7 +501,7 @@ func (b *Builder) Paged(base string, n int) string {
 	u.RawQuery = q.Encode()
 	path := u.EscapedPath()
 	previousPath := path
-	path = regexp.MustCompile(`/page/\d+/?$`).ReplaceAllString(path, "/")
+	path = pagedSuffixRe.ReplaceAllString(path, "/")
 	if n <= 1 && path != previousPath {
 		path = b.trailing(path)
 	}
@@ -553,11 +554,42 @@ var tagPatterns = map[string]string{
 
 var tagRe = regexp.MustCompile(`%[a-z_]+%`)
 
-// NewMatcher compiles a permalink structure such as /%year%/%monthnum%/%postname%/.
+// pagedSuffixRe is a trailing /page/N/ (Paged replaces it).
+var pagedSuffixRe = regexp.MustCompile(`/page/\d+/?$`)
+
+// matchers holds compiled Matchers by structure: routing compiles the site's structure on every
+// uncached request otherwise. A site has one structure (a few while it changes), so the map stays
+// tiny; it is cleared past matchersMax in case something feeds it many.
+var (
+	matchersMu sync.RWMutex
+	matchers   = map[string]*Matcher{}
+)
+
+const matchersMax = 64
+
+// NewMatcher compiles a permalink structure such as /%year%/%monthnum%/%postname%/. A Matcher is
+// immutable, so the compiled one is shared by every caller with the same structure.
 func NewMatcher(structure string) *Matcher {
 	if structure == "" {
 		return nil
 	}
+	matchersMu.RLock()
+	m, ok := matchers[structure]
+	matchersMu.RUnlock()
+	if ok {
+		return m
+	}
+	m = compileMatcher(structure)
+	matchersMu.Lock()
+	if len(matchers) >= matchersMax {
+		clear(matchers)
+	}
+	matchers[structure] = m
+	matchersMu.Unlock()
+	return m
+}
+
+func compileMatcher(structure string) *Matcher {
 	var fields []string
 	pattern := regexp.QuoteMeta(strings.Trim(structure, "/"))
 	pattern = tagRe.ReplaceAllStringFunc(pattern, func(tag string) string {
