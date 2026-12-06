@@ -10,6 +10,8 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-06
+
 ### Added
 
 - **One-container Docker setup on SQLite (beta).** `docker compose -f docker-compose.sqlite.yml up -d --build`
