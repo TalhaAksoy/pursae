@@ -320,55 +320,144 @@ func TestHeadlessGoGraphQLWebSocket(t *testing.T) {
 	t.Fatal("closed sockets kept their subscribers")
 }
 
-// hgWSCloseCode opens a raw graphql-transport-ws connection, sends the text messages and returns the
-// code of the close frame the server answers with.
-func hgWSCloseCode(t *testing.T, base string, msgs ...string) uint16 {
+// hgWSRaw is a raw graphql-transport-ws test client: it sends text frames and reads the close
+// frame's code, which golang.org/x/net/websocket hides. texts keeps the text messages read before
+// the close frame.
+type hgWSRaw struct {
+	t     *testing.T
+	conn  net.Conn
+	br    *bufio.Reader
+	texts []string
+}
+
+// hgDialWSRaw opens a graphql-transport-ws connection with a query string ("" for none) and extra
+// request headers, which is how a browser passes a token to the upgrade.
+func hgDialWSRaw(t *testing.T, base, rawQuery string, hdr http.Header) *hgWSRaw {
 	t.Helper()
-	u, _ := url.Parse(base)
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, err := net.Dial("tcp", u.Host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	fmt.Fprintf(conn, "GET %s/graphql HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
-		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n", hgAPIPrefix, u.Host, hgWSProtocol)
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	extra := ""
+	for k, vs := range hdr {
+		for _, v := range vs {
+			extra += k + ": " + v + "\r\n"
+		}
+	}
+	fmt.Fprintf(conn, "GET %s/graphql%s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n%s\r\n",
+		hgAPIPrefix, rawQuery, u.Host, hgWSProtocol, extra)
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Sec-WebSocket-Protocol") != hgWSProtocol {
+		conn.Close()
 		t.Fatalf("handshake: %v %v", resp, err)
 	}
-	for _, m := range msgs {
-		frame := []byte{0x81, 0x80 | byte(len(m)), 1, 2, 3, 4} // masked text frame, short payload
-		for i := 0; i < len(m); i++ {
-			frame = append(frame, m[i]^frame[2+i%4])
-		}
-		if _, err := conn.Write(frame); err != nil {
-			t.Fatal(err)
-		}
+	return &hgWSRaw{t: t, conn: conn, br: br}
+}
+
+// send writes one masked text frame.
+func (c *hgWSRaw) send(m string) {
+	c.t.Helper()
+	payload := []byte(m)
+	frame := []byte{0x81} // final text frame
+	switch n := len(payload); {
+	case n < 126:
+		frame = append(frame, 0x80|byte(n))
+	case n < 1<<16:
+		frame = append(frame, 0x80|126, byte(n>>8), byte(n))
+	default:
+		c.t.Fatalf("message too long for the test client: %d", n)
 	}
+	mask := []byte{1, 2, 3, 4}
+	frame = append(frame, mask...)
+	for i, b := range payload {
+		frame = append(frame, b^mask[i%4])
+	}
+	if _, err := c.conn.Write(frame); err != nil {
+		c.t.Fatalf("send: %v", err)
+	}
+}
+
+// waitClose reads frames until the close frame and returns its code; the text messages that came
+// first stay in c.texts.
+func (c *hgWSRaw) waitClose() uint16 {
+	c.t.Helper()
 	for {
-		hdr := make([]byte, 2)
-		if _, err := io.ReadFull(br, hdr); err != nil {
-			t.Fatalf("no close frame: %v", err)
-		}
-		n := int(hdr[1] & 0x7f)
-		if n == 126 {
-			ext := make([]byte, 2)
-			io.ReadFull(br, ext)
-			n = int(binary.BigEndian.Uint16(ext))
-		}
-		payload := make([]byte, n)
-		if _, err := io.ReadFull(br, payload); err != nil {
-			t.Fatal(err)
-		}
-		if hdr[0]&0x0f == 0x8 {
+		op, payload := c.readFrame()
+		switch op {
+		case 0x8: // close
 			if len(payload) < 2 {
 				return 0
 			}
 			return binary.BigEndian.Uint16(payload)
+		case 0x1: // text
+			c.texts = append(c.texts, string(payload))
 		}
 	}
+}
+
+// waitText reads frames until a text message and returns it.
+func (c *hgWSRaw) waitText() string {
+	c.t.Helper()
+	for {
+		op, payload := c.readFrame()
+		switch op {
+		case 0x8:
+			c.t.Fatal("the connection closed before the expected message")
+		case 0x1:
+			c.texts = append(c.texts, string(payload))
+			return string(payload)
+		}
+	}
+}
+
+// readFrame reads one unmasked server frame and returns its opcode and payload.
+func (c *hgWSRaw) readFrame() (byte, []byte) {
+	c.t.Helper()
+	hdr := make([]byte, 2)
+	if _, err := io.ReadFull(c.br, hdr); err != nil {
+		c.t.Fatalf("no frame: %v", err)
+	}
+	n := uint64(hdr[1] & 0x7f)
+	switch n {
+	case 126:
+		ext := make([]byte, 2)
+		if _, err := io.ReadFull(c.br, ext); err != nil {
+			c.t.Fatal(err)
+		}
+		n = uint64(binary.BigEndian.Uint16(ext))
+	case 127:
+		ext := make([]byte, 8)
+		if _, err := io.ReadFull(c.br, ext); err != nil {
+			c.t.Fatal(err)
+		}
+		n = binary.BigEndian.Uint64(ext)
+	}
+	payload := make([]byte, n)
+	if _, err := io.ReadFull(c.br, payload); err != nil {
+		c.t.Fatal(err)
+	}
+	return hdr[0] & 0x0f, payload
+}
+
+func (c *hgWSRaw) close() { c.conn.Close() }
+
+// hgWSCloseCode opens a raw graphql-transport-ws connection, sends the text messages and returns the
+// code of the close frame the server answers with.
+func hgWSCloseCode(t *testing.T, base string, msgs ...string) uint16 {
+	t.Helper()
+	c := hgDialWSRaw(t, base, "", nil)
+	defer c.close()
+	for _, m := range msgs {
+		c.send(m)
+	}
+	return c.waitClose()
 }
 
 func TestHeadlessGoGraphQLWebSocketCloseCodes(t *testing.T) {

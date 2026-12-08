@@ -27,8 +27,11 @@ import (
 //
 // Authentication is the REST API's: an API token in the connection_init payload ("Authorization":
 // "Bearer …", or "token"), since browsers cannot set headers on a WebSocket, or the Authorization
-// header of the upgrade request; without one the public permissions apply. One connection carries
-// any number of subscriptions (at most hgWSMaxOps at a time); queries and mutations work too
+// header of the upgrade request; without one the public permissions apply. A preview token from the
+// upgrade request (Authorization, X-Preview-Token or ?previewToken=) is re-checked before each
+// operation, as a new request would: once it no longer works, the connection closes with 4403. One
+// connection carries any number of subscriptions (at most hgWSMaxOps at a time); queries and
+// mutations work too
 // (one next, then complete). Validation and access errors answer the operation with an error
 // message; protocol violations close the connection with the protocol's codes (4400 bad message,
 // 4401 subscribe before the ack, 4403 bad token, 4408 no connection_init in time, 4409 duplicate
@@ -108,9 +111,16 @@ func (s *Server) hgGQLWebSocket(c *gin.Context, a *hgAuth, st hgSettings) {
 		Handler: func(ws *websocket.Conn) {
 			ws.MaxPayloadBytes = hgWSMaxMessage
 			wc := &hgWSConn{s: s, c: c, st: st, ws: ws, a: a, ops: map[string]chan struct{}{}, done: make(chan struct{})}
-			if a != nil && (a.Kind == "token" || a.Kind == hgUserKind) {
-				_, val, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+			// Keep the credential the upgrade request authenticated with, in the same order as
+			// hgAuthenticate reads the placements, so it can be resolved again before each operation.
+			_, val, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+			switch {
+			case strings.TrimSpace(val) != "":
 				wc.cred = strings.TrimSpace(val)
+			case c.GetHeader("X-Preview-Token") != "":
+				wc.cred = c.GetHeader("X-Preview-Token")
+			case c.Query("previewToken") != "":
+				wc.cred = c.Query("previewToken")
 			}
 			wc.serve()
 		},
@@ -257,9 +267,17 @@ func (wc *hgWSConn) init(payload json.RawMessage) bool {
 	return true
 }
 
-// resolve turns a user token (JWT) or an API token into the caller's rights; nil when it is no
-// longer valid.
+// resolve turns a connection's credential into the caller's rights, as hgAuthenticate does for a
+// request: a preview token reads one document's draft, a user token (JWT) or an API token its own
+// permissions. nil when the credential is no longer valid.
 func (wc *hgWSConn) resolve(st hgSettings, tok string) *hgAuth {
+	if strings.HasPrefix(tok, hgPreviewPrefix) {
+		uid, doc, loc, ok := wc.s.hgCheckPreviewToken(st, tok)
+		if !ok {
+			return nil
+		}
+		return &hgAuth{Kind: "preview", PrevUID: uid, PrevDoc: doc, PrevLoc: loc, Public: st.Public}
+	}
 	if strings.Count(tok, ".") == 2 { // a signed-in user's token (headlessgo_users.go)
 		u := wc.s.hgUserFromToken(wc.c, st, tok)
 		if u == nil {

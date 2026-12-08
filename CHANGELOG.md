@@ -21,6 +21,11 @@ under a new `## [x.y.z] - YYYY-MM-DD` heading, which `tools/release.sh` publishe
 
 ### Fixed
 
+- **An open GraphQL WebSocket re-checks a preview token before every operation.** A preview token
+  (`Authorization: Bearer hgp_…`, `X-Preview-Token` or `?previewToken=`) reads its document's draft
+  through the same connection, but once the token expires or the preview secret is regenerated the
+  socket used to keep reading the draft for up to 30 minutes while the REST API already answered 401.
+  The connection now closes with 4403 and the operation is neither run nor answered.
 - **A deleted user's active webhooks are disabled with the account.** Deleting a user now sets the
   `status` of the active `goo_webhooks` rows it owns to `disabled` in the same transaction, so
   Settings › Advanced › Webhooks shows the deletion at once instead of keeping the rows `active` until
